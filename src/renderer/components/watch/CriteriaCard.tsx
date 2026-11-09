@@ -1,0 +1,165 @@
+import { useEffect, useState } from 'react';
+import { Save, Target } from 'lucide-react';
+import type { WatchCriteria } from '@shared/types';
+import { Callout, Card, Segmented } from '../ui';
+
+const INTERVALS = [1, 3, 6, 12, 24];
+
+function toList(s: string): string[] {
+  return s
+    .split(/[,\n;]/)
+    .map((x) => x.trim())
+    .filter(Boolean);
+}
+
+export function CriteriaCard({ criteria, onSave }: { criteria: WatchCriteria; onSave: (c: WatchCriteria) => Promise<void> }) {
+  const [c, setC] = useState<WatchCriteria>(criteria);
+  const [include, setInclude] = useState(criteria.keywords_include.join(', '));
+  const [exclude, setExclude] = useState(criteria.keywords_exclude.join(', '));
+  const [locations, setLocations] = useState(criteria.locations.join(', '));
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (dirty) return;
+    setC(criteria);
+    setInclude(criteria.keywords_include.join(', '));
+    setExclude(criteria.keywords_exclude.join(', '));
+    setLocations(criteria.locations.join(', '));
+  }, [criteria, dirty]);
+
+  const set = <K extends keyof WatchCriteria>(k: K, v: WatchCriteria[K]) => {
+    setC((p) => ({ ...p, [k]: v }));
+    setDirty(true);
+  };
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      await onSave({
+        ...c,
+        keywords_include: toList(include),
+        keywords_exclude: toList(exclude),
+        locations: toList(locations),
+        min_score: Math.min(90, Math.max(40, Math.round(c.min_score))),
+        max_auto_per_day: Math.max(0, Math.round(c.max_auto_per_day)),
+      });
+      setDirty(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Card
+      title="Ce que je recherche"
+      icon={<Target size={15} />}
+      actions={
+        <button className="btn sm primary" disabled={!dirty || saving} onClick={() => void save()}>
+          <Save size={12} /> {saving ? 'Enregistrement…' : 'Enregistrer les critères'}
+        </button>
+      }
+    >
+      <div className="field">
+        <label>Description libre (postes, niveau, secteurs, contraintes)</label>
+        <textarea value={c.description} onChange={(e) => set('description', e.target.value)} rows={4} placeholder="Ex. : consultant Power Platform ou IA appliquée à Lyon, junior à confirmé ; employé de l’État A1 ouvert aux ressortissants UE…" />
+        <span className="help">Sert au tri par Claude : les nouvelles offres sont comparées à ce texte avant toute évaluation complète.</span>
+      </div>
+      <div className="grid-2">
+        <div className="field">
+          <label>Mots-clés favorables (séparés par des virgules)</label>
+          <input
+            value={include}
+            onChange={(e) => {
+              setInclude(e.target.value);
+              setDirty(true);
+            }}
+            placeholder="Power Platform, IA, automatisation…"
+          />
+          <span className="help">Indices pour le tri ; règle de secours quand Claude est indisponible (titre ou extrait contenant un de ces termes = correspondance).</span>
+        </div>
+        <div className="field">
+          <label>Mots-clés à exclure (séparés par des virgules)</label>
+          <input
+            value={exclude}
+            onChange={(e) => {
+              setExclude(e.target.value);
+              setDirty(true);
+            }}
+            placeholder="Senior Manager, Tax, Stage…"
+          />
+          <span className="help">Un titre contenant l’un de ces termes est écarté sans appel à Claude.</span>
+        </div>
+      </div>
+      <div className="grid-2">
+        <div className="field">
+          <label>Lieux acceptés</label>
+          <input
+            value={locations}
+            onChange={(e) => {
+              setLocations(e.target.value);
+              setDirty(true);
+            }}
+            placeholder="Lyon, Paris, télétravail"
+          />
+        </div>
+        <div className="field">
+          <label>Seuil de génération automatique : score ≥ {c.min_score} / 100</label>
+          <input type="range" min={40} max={90} step={1} value={c.min_score} onChange={(e) => set('min_score', Number(e.target.value))} />
+          <span className="help">En dessous du seuil, l’offre est évaluée et affichée, mais aucun dossier n’est produit.</span>
+        </div>
+      </div>
+
+      <label className="switch field" style={{ flexDirection: 'row' }}>
+        <input type="checkbox" checked={c.auto_evaluate} onChange={(e) => set('auto_evaluate', e.target.checked)} />
+        <span>
+          Évaluer automatiquement les offres qui correspondent <span className="help">(sinon elles attendent dans « Offres trouvées » et tu lances l’évaluation à la main)</span>
+        </span>
+      </label>
+      <label className="switch field" style={{ flexDirection: 'row' }}>
+        <input type="checkbox" checked={c.auto_generate} disabled={!c.auto_evaluate} onChange={(e) => set('auto_generate', e.target.checked)} />
+        <span>
+          Générer le CV et la lettre quand le score atteint le seuil <span className="help">(skill candidature-ats, fichiers déposés dans le coffre et le dossier de session)</span>
+        </span>
+      </label>
+      <label className="switch field" style={{ flexDirection: 'row' }}>
+        <input type="checkbox" checked={c.with_email} disabled={!c.auto_generate} onChange={(e) => set('with_email', e.target.checked)} />
+        <span>Rédiger aussi le mail d’accompagnement</span>
+      </label>
+
+      <div className="grid-3">
+        <div className="field">
+          <label>Langue du dossier</label>
+          <Segmented<WatchCriteria['generate_lang']>
+            value={c.generate_lang}
+            options={[
+              { value: 'auto', label: 'Selon l’annonce' },
+              { value: 'fr', label: 'Français' },
+              { value: 'en', label: 'Anglais' },
+            ]}
+            onChange={(v) => set('generate_lang', v)}
+          />
+        </div>
+        <div className="field">
+          <label>Fréquence des vérifications</label>
+          <select value={c.interval_hours} onChange={(e) => set('interval_hours', Number(e.target.value))}>
+            {INTERVALS.map((h) => (
+              <option key={h} value={h}>
+                {h === 1 ? 'Toutes les heures' : h === 24 ? 'Une fois par jour' : `Toutes les ${h} heures`}
+              </option>
+            ))}
+          </select>
+          <span className="help">Tant que l’application est ouverte, et seulement après une première vérification lancée à la main (« Vérifier maintenant »).</span>
+        </div>
+        <div className="field">
+          <label>Évaluations automatiques par jour (max.)</label>
+          <input type="number" min={0} max={50} value={c.max_auto_per_day} onChange={(e) => set('max_auto_per_day', Number(e.target.value))} />
+          <span className="help">Garde-fou de coût : au-delà, les correspondances attendent le lendemain.</span>
+        </div>
+      </div>
+      <Callout kind="info">
+        Coût indicatif : tri des nouvelles offres (Sonnet, sans outil) quelques centimes par vérification ; chaque évaluation ≈ 1–2 $ ; chaque dossier ≈ 2–4 $ avec la clé API, ou décompté du quota de l’abonnement. Garde-fous : rien ne tourne tout seul avant ta première vérification à la main ; les offres déjà en ligne au premier passage sur un site sont enregistrées sans tri ; seules les correspondances publiées depuis moins de 30 jours (ou sans date) sont évaluées automatiquement, les plus anciennes attendent ton clic ; plafond quotidien de {c.max_auto_per_day} évaluation(s) (un échec ne compte pas). Avec les deux cases cochées, l’app lance seule ces évaluations et les dossiers correspondants tant qu’elle est ouverte ; décoche-les pour ne rien dépenser sans ton accord.
+      </Callout>
+    </Card>
+  );
+}

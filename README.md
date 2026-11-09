@@ -1,0 +1,86 @@
+# Boussole
+
+Application macOS (Electron) qui évalue une offre d'emploi par rapport à la fiche profil Obsidian du candidat, puis génère un CV et une lettre de motivation optimisés ATS avec le skill Claude Code `candidature-ats`.
+
+## Ce qu'elle fait
+
+1. **Annonce** : coller le texte d'une offre (⌘N crée une annonce, et pré-remplit depuis le presse-papiers si celui-ci contient un texte long).
+2. **Évaluation** (bouton « Évaluer le poste », 1 à 3 min) : Claude relit la fiche profil *du moment* (`Profil.md`), la note de stratégie et l'annonce, puis renvoie un objet structuré :
+   - score de compatibilité (moyenne pondérée de 7 dimensions, calculée par l'app) et chance d'entretien estimée ;
+   - exigences de l'annonce couvertes / partielles / manquantes, avec la preuve tirée de la fiche ;
+   - mots-clés ATS (vrais pour le profil ou à ne pas revendiquer) ;
+   - packages probables par paliers (entrée, +2, +4, +6 ans) avec fiabilité de chaque chiffre ;
+   - comparaison avec le poste actuel (critères, trajectoire 2 ans, portes de sortie, avantages, inconvénients, prestige, exposition à l'IA, avis) ;
+   - angle de candidature : différenciateurs vrais, manques à assumer, niveau visé, questions à confirmer, recommandation.
+   L'évaluation est aussi écrite dans le coffre : `Candidatures/<YYYY-MM Entreprise — Poste>/Évaluation du poste.md`, et la note `🎯 Suivi des Candidatures.md` est régénérée.
+3. **Candidature** (bouton « Générer CV + lettre », 3 à 8 min) : Claude Code tourne en mode non interactif avec le skill `candidature-ats` (section « Mode piloté »), écrit la spec, construit les `.docx` et `.pdf`, vérifie les pages et la couverture des mots-clés, et dépose les fichiers dans le coffre **et** dans `Candidatures/`. L'app liste les fichiers (Ouvrir / Finder), les points à vérifier avant envoi et les manques assumés dans la lettre.
+
+4. **Entretien** : « Préparer la trame » (langue FR/EN, ce que tu sais de l'entretien) produit le format probable, une présentation en 30 s et en 2 min, les messages clés, 15 à 25 questions probables avec réponse suggérée à la première personne (preuves, pièges, difficulté), les écarts à assumer, les questions à poser, le cas pratique probable, les positions salaire/logistique, la conclusion et une checklist. Écrit aussi `Préparation entretien.md` dans le dossier du coffre.
+5. **Précisions** : les points soulevés (questions de l'évaluation, « à vérifier » du dossier, projets à confirmer) y attendent ta réponse ; tu peux ajouter des précisions libres. Les réponses sont transmises à toute évaluation, génération ou préparation suivante, et les réponses marquées « Dans la fiche » sont écrites, datées, dans la fiche profil Obsidian à chaque enregistrement (section « Précisions apportées via Boussole », une ligne par réponse : réécrite si la réponse change, retirée si elle est décochée ou supprimée). Les annonces suivantes les reçoivent sans que tu les retapes ; une réponse décochée ne vaut que pour son annonce. Boutons « Ré-évaluer avec ces précisions » et « Corriger le dossier ».
+
+Autres options : lectures de la bibliothèque Obsidian (`Bibliothèque/Fiches de lecture`) et projets du coffre (dossiers configurables) proposés à l'évaluation et cochés pour le dossier ; thème aux couleurs de l'entreprise ; mail d'accompagnement FR/EN ; signature manuscrite sous le nom de la lettre (`~/.claude/skills/candidature-ats/assets/signature.png`).
+
+Les statuts (À évaluer, Évalué, Dossier prêt, Envoyée, Entretien, Refus, Abandonné) se changent dans le menu en haut à droite.
+
+## Veille des offres
+
+La vue « Veille » (icône radar dans la barre latérale) surveille des listes d'offres. L'évaluation et la génération automatiques sont activées par défaut, mais encadrées par des garde-fous qui empêchent toute dépense avant une action de ta part :
+
+- **Sites** : flux RSS (sites publics…), sites Workday (API JSON publique, `https://<tenant>.wd<N>.myworkdayjobs.com/<site>?q=…`), ou n'importe quelle page de résultats rendue dans une fenêtre cachée (SuccessFactors, etc.). Chaque site a des notes transmises au tri (statut, conditions).
+- **Rythme** : « Vérifier maintenant » (tous les sites) ou « Vérifier » (un site) lance une passe à la main. Les vérifications automatiques (toutes les N heures, 1 à 24, réglable, tant que l'app est ouverte, au plus tôt 3 min après le lancement) **ne démarrent qu'après une première vérification complète lancée à la main** : une app fraîchement installée n'appelle jamais Claude toute seule.
+- **Première indexation** : au premier passage sur un site, les offres déjà en ligne sont enregistrées sans tri ni appel à Claude (elles apparaissent dans « Ignorées ») ; seules celles qui apparaissent ensuite comptent comme nouvelles.
+- **Tri** : les titres contenant un mot-clé exclu sont écartés sans appel ; le reste est trié par **un appel Sonnet sans outil par lot de 60 nouvelles offres** (quelques centimes). Si Claude est indisponible (crédit, session), une règle de secours par mots-clés classe les offres, mais aucune évaluation n'est lancée tant que le CLI ne répond pas.
+- **Évaluation et dossier automatiques** : activés par défaut (cases « Ce que je recherche »). L'app évalue seule les correspondances (≈ 1–2 $ chacune avec la clé API, ou quota de l'abonnement) puis génère le dossier quand le score atteint le seuil (≈ 2–4 $), dans la limite de **N évaluations par jour** (plafond réglable, réinitialisé à minuit heure locale ; un échec ne consomme pas de part). Seules les offres publiées depuis **moins de 30 jours** (ou sans date) sont évaluées automatiquement ; les plus anciennes restent marquées « Correspond » avec la mention « ancienne offre : évaluer à la main ». Décocher la case libère aussi ce qui était déjà en file, et le bouton « Créer l'annonce » d'une offre crée l'annonce sans l'évaluer.
+- **Vérification anti-robot** : l'app n'essaie jamais de la contourner. Quand un site ou une page d'offre la demande, le bouton « Ouvrir dans l'app » ouvre le site dans une fenêtre partageant la session de la veille : passe la vérification à la main, puis relance.
+- Les offres trouvées, le journal et l'état de la veille sont dans `store.json` ; chaque passe écrit ses prompts de tri dans `runs/watch-<horodatage>/`.
+
+## Sources du profil
+
+Boussole a besoin de faits vrais sur toi ; trois sources cumulables, relues à chaque évaluation (menu « Profil ») :
+
+- **Fiche Obsidian** (facultative) : `Profil.md` dans le coffre, chemin réglable.
+- **Documents importés** (.docx, .pdf, .txt, .md, .rtf) : convertis **localement** (python-docx, pymupdf ou `textutil`), rien n'est envoyé à la conversion.
+- **Questionnaire** : un appel Claude sans outil (Sonnet) pose 8 à 15 questions sur ce qui manque ; les réponses datées deviennent une source (la plus récente prime).
+
+Le composite assemblé à partir de ces sources est écrit dans `~/Library/Application Support/Boussole/profile/` et sert tel quel aux prompts d'évaluation, de génération et d'entretien.
+
+## Prérequis
+
+- Claude Code installé et connecté (`claude` dans le PATH, ou chemin indiqué dans les réglages). L'app lit le PATH et `ANTHROPIC_API_KEY` depuis le shell de connexion (`~/.zprofile`, `~/.zshrc`).
+- Python 3 avec `python-docx`, LibreOffice (`soffice`) pour les PDF.
+- Le skill `~/.claude/skills/candidature-ats/`.
+- Au moins une source de profil (voir ci-dessus) ; la fiche Obsidian n'est plus obligatoire.
+
+Les réglages (⌘,) vérifient chaque prérequis et permettent de changer les chemins, les modèles (Opus par défaut), la recherche web pour les salaires, et les données du poste actuel utilisées pour la comparaison.
+
+## Lancer
+
+Application empaquetée : `release/mac-arm64/Boussole.app` (glisser dans `/Applications` si souhaité). Elle n'est pas signée : au premier lancement, clic droit → Ouvrir si macOS la bloque.
+
+Depuis les sources :
+
+```bash
+npm install
+npm start
+```
+
+Reconstruire l'application empaquetée après une modification :
+
+```bash
+npm run dist
+```
+
+## Développement
+
+- `npm run dev:renderer` sert l'interface dans un navigateur sur http://localhost:5174 avec une API simulée (données d'exemple) pour travailler le design.
+- `BOUSSOLE_DEV_URL=http://localhost:5174 npx electron .` charge cette interface dans Electron.
+- `node scripts/eval-cli.mjs annonce.txt --model opus --out resultat.json` lance une évaluation hors Electron, avec exactement le prompt de l'app ; `scripts/gen-cli.mjs` fait de même pour la génération.
+- `node scripts/offline-eval.mjs evaluation.json annonce.txt --out DIR` valide une évaluation écrite à la main contre le schéma, calcule les scores et écrit la note Obsidian (utile quand aucun accès Claude n'est disponible).
+- Les prompts sont dans `src/main/prompts/` (`evaluate.md`, `generate.md`), le schéma de sortie dans `src/shared/schema.ts`.
+- Données locales : `~/Library/Application Support/Boussole/store.json` (annonces, évaluations, réglages) et `runs/` (prompt et résultat de chaque exécution).
+
+## Architecture
+
+- `src/main/` : processus principal Electron. `claude.ts` lance `claude -p` en flux JSON avec schéma de sortie ; `pipelines.ts` assemble les prompts et enregistre les résultats ; `vault.ts` écrit les notes Obsidian ; `env.ts` retrouve les binaires via le shell de connexion.
+- `src/renderer/` : interface React (sans framework CSS, variables dans `styles/global.css`, thème clair/sombre suivant macOS).
+- `src/shared/` : types et schémas JSON partagés.

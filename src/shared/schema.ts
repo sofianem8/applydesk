@@ -1,0 +1,392 @@
+// JSON Schema handed to `claude -p --json-schema` for the evaluation. Mirrors Evaluation in types.ts.
+const str = { type: 'string' } as const;
+const num = { type: 'number' } as const;
+const strList = { type: 'array', items: str } as const;
+
+export const EVALUATION_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['meta', 'score', 'requirements', 'keywords', 'packages', 'comparison', 'pitch', 'reading', 'projects'],
+  properties: {
+    meta: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['title', 'company', 'company_type', 'sector', 'location', 'country', 'contract', 'seniority',
+        'posting_language', 'languages_required', 'remote', 'salary_stated', 'deadline', 'summary', 'brand_color_hex', 'brand_color_note'],
+      properties: {
+        title: str, company: str, company_type: str, sector: str, location: str, country: str, contract: str,
+        seniority: str,
+        posting_language: { type: 'string', enum: ['fr', 'en', 'other'] },
+        languages_required: strList,
+        remote: str,
+        salary_stated: { type: ['string', 'null'] },
+        deadline: { type: ['string', 'null'] },
+        summary: str,
+        brand_color_hex: { type: ['string', 'null'] },
+        brand_color_note: str,
+      },
+    },
+    score: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['interview_chance', 'verdict_line', 'dimensions'],
+      properties: {
+        interview_chance: { type: 'number', minimum: 0, maximum: 100 },
+        verdict_line: str,
+        dimensions: {
+          type: 'array',
+          minItems: 5,
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['key', 'label', 'score', 'weight', 'comment'],
+            properties: {
+              key: str, label: str,
+              score: { type: 'number', minimum: 0, maximum: 100 },
+              weight: { type: 'number', minimum: 0 },
+              comment: str,
+            },
+          },
+        },
+      },
+    },
+    requirements: {
+      type: 'array',
+      minItems: 1,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['text', 'kind', 'status', 'evidence', 'weight'],
+        properties: {
+          text: str,
+          kind: { type: 'string', enum: ['must', 'nice'] },
+          status: { type: 'string', enum: ['covered', 'partial', 'missing'] },
+          evidence: str,
+          weight: { type: 'number', minimum: 1, maximum: 3 },
+        },
+      },
+    },
+    keywords: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['keyword', 'category', 'in_profile', 'note'],
+        properties: {
+          keyword: str,
+          category: { type: 'string', enum: ['hard', 'tool', 'soft', 'domain', 'certification', 'language', 'other'] },
+          in_profile: { type: 'boolean' },
+          note: str,
+        },
+      },
+    },
+    packages: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['note', 'rows', 'benefits', 'total_package_note'],
+      properties: {
+        note: str,
+        rows: {
+          type: 'array',
+          minItems: 2,
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['step', 'role', 'gross_annual_min_keur', 'gross_annual_max_keur', 'months', 'gross_monthly_eur', 'net_monthly_eur', 'net_after_tax_monthly_eur', 'net_monthly_estimate', 'reliability', 'source'],
+            properties: {
+              step: str, role: str,
+              gross_annual_min_keur: num, gross_annual_max_keur: num,
+              months: { type: 'number', minimum: 12, maximum: 14 },
+              gross_monthly_eur: num, net_monthly_eur: num, net_after_tax_monthly_eur: num,
+              net_monthly_estimate: str,
+              reliability: { type: 'string', enum: ['faible', 'moyenne', 'bonne'] },
+              source: str,
+            },
+          },
+        },
+        benefits: {
+          type: 'array',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['item', 'likelihood', 'detail', 'value_eur_year'],
+            properties: {
+              item: str,
+              likelihood: { type: 'string', enum: ['mentionne', 'probable', 'possible', 'peu_probable'] },
+              detail: str,
+              value_eur_year: { type: ['number', 'null'] },
+            },
+          },
+        },
+        total_package_note: str,
+      },
+    },
+    comparison: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['current_job_label', 'criteria', 'trajectory', 'exits_if_join', 'exits_if_stay', 'pros', 'cons',
+        'prestige', 'ai_exposure', 'verdict'],
+      properties: {
+        current_job_label: str,
+        criteria: {
+          type: 'array',
+          minItems: 5,
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['criterion', 'offer', 'current', 'advantage'],
+            properties: {
+              criterion: str, offer: str, current: str,
+              advantage: { type: 'string', enum: ['offer', 'current', 'equal'] },
+            },
+          },
+        },
+        trajectory: {
+          type: 'array',
+          minItems: 3,
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['horizon', 'if_join_role', 'if_join_pay_keur', 'if_stay_role', 'if_stay_pay_keur'],
+            properties: { horizon: str, if_join_role: str, if_join_pay_keur: str, if_stay_role: str, if_stay_pay_keur: str },
+          },
+        },
+        exits_if_join: strList,
+        exits_if_stay: strList,
+        pros: strList,
+        cons: strList,
+        prestige: {
+          type: 'object', additionalProperties: false, required: ['score', 'comment'],
+          properties: { score: { type: 'number', minimum: 1, maximum: 5 }, comment: str },
+        },
+        ai_exposure: {
+          type: 'object', additionalProperties: false, required: ['status', 'comment'],
+          properties: { status: { type: 'string', enum: ['menace', 'augmente', 'mixte'] }, comment: str },
+        },
+        verdict: str,
+      },
+    },
+    pitch: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['differentiators', 'gaps_to_state', 'target_level', 'questions_for_user', 'recommendation', 'recommendation_reason'],
+      properties: {
+        differentiators: strList,
+        gaps_to_state: strList,
+        target_level: str,
+        questions_for_user: strList,
+        recommendation: { type: 'string', enum: ['postuler', 'postuler_sous_conditions', 'passer'] },
+        recommendation_reason: str,
+      },
+    },
+    reading: {
+      type: 'array',
+      maxItems: 6,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['title', 'author', 'status', 'relevance', 'why', 'cv_line'],
+        properties: {
+          title: str,
+          author: str,
+          status: { type: 'string', enum: ['lu', 'en cours', 'non commencé'] },
+          relevance: { type: 'number', minimum: 1, maximum: 5 },
+          why: str,
+          cv_line: str,
+        },
+      },
+    },
+    projects: {
+      type: 'array',
+      maxItems: 8,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['name', 'path', 'kind', 'relevance', 'why', 'proof_line', 'confidentiality', 'to_verify'],
+        properties: {
+          name: str,
+          path: str,
+          kind: { type: 'string', enum: ['professionnel', 'personnel', 'academique'] },
+          relevance: { type: 'number', minimum: 1, maximum: 5 },
+          why: str,
+          proof_line: str,
+          confidentiality: { type: 'string', enum: ['public', 'anonymiser', 'interne'] },
+          to_verify: str,
+        },
+      },
+    },
+  },
+} as const;
+
+// Interview preparation (one call, no tools), mirrors InterviewPrep in types.ts.
+export const INTERVIEW_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['format_guess', 'pitch', 'questions', 'gap_handling', 'questions_to_ask', 'case_exercise', 'use_cases', 'topics_to_prepare', 'expectations', 'salary_and_logistics', 'closing', 'checklist'],
+  properties: {
+    format_guess: str,
+    pitch: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['elevator_30s', 'presentation_2min', 'key_messages'],
+      properties: { elevator_30s: str, presentation_2min: strList, key_messages: strList },
+    },
+    questions: {
+      type: 'array',
+      minItems: 12,
+      maxItems: 30,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['category', 'question', 'why_asked', 'suggested_answer', 'proof_points', 'pitfalls', 'difficulty'],
+        properties: {
+          category: { type: 'string', enum: ['presentation', 'motivation', 'parcours', 'technique', 'comportementale', 'manques', 'cas_pratique', 'culture', 'logistique'] },
+          question: str,
+          why_asked: str,
+          suggested_answer: str,
+          proof_points: strList,
+          pitfalls: str,
+          difficulty: { type: 'number', minimum: 1, maximum: 3 },
+        },
+      },
+    },
+    gap_handling: {
+      type: 'array',
+      items: { type: 'object', additionalProperties: false, required: ['gap', 'response'], properties: { gap: str, response: str } },
+    },
+    questions_to_ask: {
+      type: 'array',
+      minItems: 4,
+      items: { type: 'object', additionalProperties: false, required: ['question', 'purpose'], properties: { question: str, purpose: str } },
+    },
+    case_exercise: {
+      type: 'object', additionalProperties: false, required: ['likely', 'description', 'approach'],
+      properties: { likely: { type: 'boolean' }, description: str, approach: str },
+    },
+    use_cases: {
+      type: 'array',
+      items: {
+        type: 'object', additionalProperties: false, required: ['title', 'likelihood', 'description', 'what_is_expected', 'how_to_prepare'],
+        properties: { title: str, likelihood: { type: 'string', enum: ['probable', 'possible'] }, description: str, what_is_expected: str, how_to_prepare: str },
+      },
+    },
+    topics_to_prepare: {
+      type: 'array',
+      minItems: 3,
+      items: { type: 'object', additionalProperties: false, required: ['topic', 'why', 'what_to_review'], properties: { topic: str, why: str, what_to_review: str } },
+    },
+    expectations: strList,
+    salary_and_logistics: {
+      type: 'object', additionalProperties: false, required: ['expected_questions', 'suggested_positions'],
+      properties: { expected_questions: strList, suggested_positions: strList },
+    },
+    closing: str,
+    checklist: strList,
+  },
+} as const;
+
+// Questions to complete the candidate's profile when no (or a thin) profile source exists.
+export const QUESTIONS_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['questions', 'note'],
+  properties: {
+    note: str,
+    questions: {
+      type: 'array',
+      minItems: 5,
+      maxItems: 18,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'topic', 'question', 'why', 'placeholder'],
+        properties: {
+          id: str,
+          topic: { type: 'string', enum: ['identite', 'experience', 'competences', 'formation', 'langues', 'mobilite', 'motivation', 'logistique', 'autre'] },
+          question: str,
+          why: str,
+          placeholder: str,
+        },
+      },
+    },
+  },
+} as const;
+
+// Watch triage: which newly found listings match what the user is looking for (cheap call, before any evaluation).
+export const WATCH_TRIAGE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['items'],
+  properties: {
+    items: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'match', 'reason', 'title_clean', 'company', 'location'],
+        properties: {
+          id: str,
+          match: { type: 'boolean' },
+          reason: str,
+          title_clean: str,
+          company: str,
+          location: str,
+        },
+      },
+    },
+  },
+} as const;
+
+// Output contract of the generation run (CV + letter), returned by claude through --json-schema.
+export const GENERATION_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['folder', 'lang', 'cover_email', 'files', 'pages', 'keyword_coverage', 'to_verify', 'gaps_stated', 'notes'],
+  properties: {
+    folder: str,
+    lang: { type: 'string', enum: ['fr', 'en'] },
+    cover_email: {
+      type: ['object', 'null'],
+      additionalProperties: false,
+      required: ['lang', 'subject', 'body', 'path_vault', 'path_session'],
+      properties: {
+        lang: { type: 'string', enum: ['fr', 'en'] },
+        subject: str,
+        body: str,
+        path_vault: { type: ['string', 'null'] },
+        path_session: { type: ['string', 'null'] },
+      },
+    },
+    files: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['kind', 'format', 'label', 'path_vault', 'path_session'],
+        properties: {
+          kind: { type: 'string', enum: ['cv', 'letter', 'spec', 'other'] },
+          format: { type: 'string', enum: ['docx', 'pdf', 'json', 'md'] },
+          label: str,
+          path_vault: { type: ['string', 'null'] },
+          path_session: { type: ['string', 'null'] },
+        },
+      },
+    },
+    pages: {
+      type: 'object', additionalProperties: false, required: ['cv', 'letter'],
+      properties: { cv: { type: ['number', 'null'] }, letter: { type: ['number', 'null'] } },
+    },
+    keyword_coverage: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['keyword', 'in_cv', 'in_letter', 'true_for_profile'],
+        properties: { keyword: str, in_cv: { type: 'boolean' }, in_letter: { type: 'boolean' }, true_for_profile: { type: 'boolean' } },
+      },
+    },
+    to_verify: strList,
+    gaps_stated: strList,
+    notes: str,
+  },
+} as const;

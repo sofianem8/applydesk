@@ -1,0 +1,70 @@
+{
+  "name": "boussole",
+  "productName": "Boussole",
+  "version": "0.1.0",
+  "description": "Évalue une offre d'emploi par rapport à la fiche profil Obsidian et génère CV + lettre optimisés ATS.",
+  "main": "dist/main/index.js",
+  "private": true,
+  "author": "Boussole",
+  "license": "UNLICENSED",
+  "scripts": {
+    "build:main": "esbuild src/main/index.ts src/main/preload.ts --bundle --platform=node --format=cjs --external:electron --outdir=dist/main --target=node22 --sourcemap",
+    "build:renderer": "vite build",
+    "build": "npm run build:main && npm run build:prompts && npm run build:renderer",
+    "start": "npm run build && electron .",
+    "dev:renderer": "vite",
+    "watch:main": "npm run build:main -- --watch",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "dist": "npm run build && electron-builder --mac --dir",
+    "dist:dmg": "npm run build && electron-builder --mac",
+    "build:prompts": "mkdir -p dist/main/prompts && cp src/main/prompts/*.md dist/main/prompts/"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^6.2.1",
+    "electron": "^45.2.3",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.6"
+  },
+  "dependencies": {
+    "lucide-react": "^1.70.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1"
+  },
+  "build": {
+    "appId": "fr.mebchour.boussole",
+    "productName": "Boussole",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json",
+      "resources/**/*"
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "target": [
+        "dir"
+      ],
+      "icon": "resources/icon.icns",
+      "identity": null
+    },
+    "electronDist": "node_modules/electron/dist",
+    "electronDownload": {
+      "cache": "~/Library/Caches/electron"
+    },
+    "extraResources": [
+      {
+        "from": "resources/scripts",
+        "to": "scripts"
+      }
+    ]
+  }
+}

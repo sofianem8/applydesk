@@ -1,0 +1,232 @@
+import type { AppState, BoussoleApi, Job, ProfileSource, ProgressEvent, Settings, WatchState } from '@shared/types';
+import { SAMPLE_EVALUATION, SAMPLE_GENERATION, SAMPLE_INTERVIEW, sampleJob } from './fixture';
+
+/** Browser-only stand-in for the Electron bridge, used to design the UI outside Electron. */
+export function createMockApi(): BoussoleApi {
+  const listeners = new Set<(e: ProgressEvent) => void>();
+  const settings: Settings = {
+    vault_path: '/Users/exemple/Documents/Obsidian',
+    profile_path: '/Users/exemple/Documents/Obsidian/Profil.md',
+    strategy_note_path: '/Users/exemple/Documents/Obsidian/Où postuler.md',
+    vault_candidatures_path: '/Users/exemple/Documents/Obsidian/Candidatures',
+    session_candidatures_path: '/Users/exemple/Documents/Candidatures',
+    skill_path: '/Users/exemple/.claude/skills/candidature-ats',
+    claude_path: '',
+    model_eval: 'opus',
+    model_gen: 'opus',
+    web_search: true,
+    current_job_label: 'Entreprise — Intitulé du poste, Ville',
+    current_salary_keur: 38,
+    current_job_notes: '',
+    write_vault_notes: true,
+    auth_mode: 'subscription',
+    signature_image: '/Users/exemple/.claude/skills/candidature-ats/assets/signature.png',
+    use_library: true,
+    use_projects: true,
+    project_folders: 'Projets',
+    profile_sources: [
+      { id: 'doc1', kind: 'document', label: 'CV.pdf', path: '/Users/exemple/Documents/CV.pdf', text_path: '/profile/cv.md', chars: 6200, imported_at: new Date().toISOString(), enabled: true },
+    ],
+  };
+  const watch: WatchState = {
+    sites: [],
+    criteria: { description: '', keywords_include: [], keywords_exclude: [], locations: [], min_score: 65, auto_evaluate: false, auto_generate: false, generate_lang: 'auto', with_email: false, interval_hours: 6, max_auto_per_day: 5 },
+    findings: [],
+    last_run_at: new Date().toISOString(),
+    running: false,
+    auto_today: { date: new Date().toISOString().slice(0, 10), count: 1 },
+    log: ['Site B : vérification anti-robot, à ouvrir manuellement'],
+  };
+  const watchListeners = new Set<(s: WatchState) => void>();
+  const jobs: Job[] = [sampleJob()];
+  const emit = (e: ProgressEvent) => listeners.forEach((l) => l(e));
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const find = (id: string) => {
+    const j = jobs.find((x) => x.id === id);
+    if (!j) throw new Error('Annonce introuvable');
+    return j;
+  };
+
+  return {
+    async getState(): Promise<AppState> {
+      return { settings, jobs, watch };
+    },
+    async saveSettings(s) {
+      Object.assign(settings, s);
+      return settings;
+    },
+    async createJob(input) {
+      const now = new Date().toISOString();
+      const job: Job = {
+        id: Math.random().toString(36).slice(2),
+        created_at: now,
+        updated_at: now,
+        status: 'nouveau',
+        title: input.title ?? '',
+        company: input.company ?? '',
+        source_url: input.source_url ?? '',
+        posting: input.posting,
+        notes: '',
+        evaluations: [],
+        generations: [],
+        reading_selected: [],
+        projects_selected: [],
+        interviews: [],
+        answers: [],
+      };
+      jobs.unshift(job);
+      return job;
+    },
+    async updateJob(id, patch) {
+      const j = find(id);
+      Object.assign(j, patch, { updated_at: new Date().toISOString() });
+      return j;
+    },
+    async deleteJob(id) {
+      const i = jobs.findIndex((j) => j.id === id);
+      if (i >= 0) jobs.splice(i, 1);
+    },
+    async evaluate(id) {
+      const steps = ['Lecture de la fiche profil et de l’annonce…', 'Recherche web : salaires du poste', 'Analyse des exigences…', 'Mise en forme du résultat'];
+      for (const s of steps) {
+        emit({ type: 'status', jobId: id, task: 'evaluate', message: s });
+        await sleep(700);
+      }
+      const j = find(id);
+      j.title = SAMPLE_EVALUATION.meta.title;
+      j.company = SAMPLE_EVALUATION.meta.company;
+      j.evaluations.unshift({
+        id: Math.random().toString(36).slice(2),
+        created_at: new Date().toISOString(),
+        model: settings.model_eval,
+        web_search: settings.web_search,
+        duration_ms: 2800,
+        cost_usd: 1.2,
+        profile_mtime: new Date().toISOString(),
+        evaluation: SAMPLE_EVALUATION,
+        derived: { overall: 73, must_coverage: 81, nice_coverage: 38, keyword_coverage: 69 },
+        vault_note_path: null,
+      });
+      if (j.status === 'nouveau') j.status = 'evalue';
+      emit({ type: 'done', jobId: id, task: 'evaluate' });
+      return j;
+    },
+    async generate(id, lang, options) {
+      const steps = ['Chargement du skill candidature-ats', 'Lecture de job.json', 'Lecture de Profil.md', 'Écriture de spec.json', 'Construction du CV et de la lettre (.docx, .pdf)', 'Vérification des mots-clés ATS', 'Copie des fichiers dans les deux dossiers', 'Mise en forme du résultat'];
+      for (const s of steps) {
+        emit({ type: 'status', jobId: id, task: 'generate', message: s });
+        await sleep(600);
+      }
+      const j = find(id);
+      j.generations.unshift({ id: Math.random().toString(36).slice(2), created_at: new Date().toISOString(), lang, model: settings.model_gen, duration_ms: 4800, cost_usd: 2.9, result: { ...SAMPLE_GENERATION, lang, cover_email: options?.cover_email?.wanted ? { ...SAMPLE_GENERATION.cover_email!, lang: options.cover_email.lang } : null }, error: null, log: steps });
+      if (j.status === 'nouveau' || j.status === 'evalue') j.status = 'genere';
+      emit({ type: 'done', jobId: id, task: 'generate' });
+      return j;
+    },
+    async prepareInterview(id, lang, notes) {
+      for (const s of ['Lecture de la fiche et de l’évaluation…', 'Rédaction de la trame…', 'Mise en forme du résultat']) {
+        emit({ type: 'status', jobId: id, task: 'interview', message: s });
+        await sleep(600);
+      }
+      const j = find(id);
+      j.interviews.unshift({ id: Math.random().toString(36).slice(2), created_at: new Date().toISOString(), lang, model: settings.model_eval, duration_ms: 1800, cost_usd: 0.8, notes, prep: SAMPLE_INTERVIEW, vault_note_path: null });
+      emit({ type: 'done', jobId: id, task: 'interview' });
+      return j;
+    },
+    async cancel() {},
+    async getProfileComposite() {
+      return { text: '# Profil (aperçu simulé)\n\nCandidat Exemple — Intitulé du poste…', sources: settings.profile_sources, composite_path: '/profile/Profil composite.md', has_obsidian: true };
+    },
+    async importProfileDocument() {
+      const src: ProfileSource = { id: Math.random().toString(36).slice(2), kind: 'document', label: 'Document importé.docx', path: '/tmp/doc.docx', text_path: '/profile/doc.md', chars: 3100, imported_at: new Date().toISOString(), enabled: true };
+      settings.profile_sources.push(src);
+      return src;
+    },
+    async removeProfileSource(id) {
+      settings.profile_sources = settings.profile_sources.filter((s) => s.id !== id);
+      return settings;
+    },
+    async toggleProfileSource(id, enabled) {
+      settings.profile_sources = settings.profile_sources.map((s) => (s.id === id ? { ...s, enabled } : s));
+      return settings;
+    },
+    async askProfileQuestions() {
+      await sleep(900);
+      return [
+        { id: 'q1', topic: 'experience', question: 'Quelle est votre expérience la plus proche de ce poste (employeur, dates, périmètre, résultat chiffré) ?', why: 'Le CV doit s’ouvrir sur une preuve directement liée à l’annonce.', placeholder: 'Ex. : Entreprise X, 2024-2025, application nationale, 150+ utilisateurs, 100 % d’adoption' },
+        { id: 'q2', topic: 'competences', question: 'Quels outils de l’annonce pratiquez-vous réellement, et à quel niveau ?', why: 'Pour ne reprendre que les mots-clés vrais.', placeholder: 'Ex. : Power Automate avancé, Copilot Studio notions' },
+        { id: 'q3', topic: 'logistique', question: 'Préavis actuel et date de disponibilité ?', why: 'Souvent demandé dans la lettre ou le formulaire.', placeholder: 'Ex. : 3 mois, négociable' },
+      ];
+    },
+    async saveQuestionnaire(answers) {
+      const src: ProfileSource = { id: 'questionnaire', kind: 'questionnaire', label: `Questionnaire (${answers.length} réponses)`, path: '/profile/Questionnaire.md', text_path: '/profile/Questionnaire.md', chars: answers.reduce((a, x) => a + x.answer.length, 0), imported_at: new Date().toISOString(), enabled: true };
+      settings.profile_sources = [...settings.profile_sources.filter((s) => s.kind !== 'questionnaire'), src];
+      return src;
+    },
+    async watchSaveSites(sites) {
+      watch.sites = sites;
+      return watch;
+    },
+    async watchSaveCriteria(criteria) {
+      watch.criteria = criteria;
+      return watch;
+    },
+    async watchRunNow() {
+      watch.log = ['Vérification simulée : rien de nouveau.', ...watch.log].slice(0, 20);
+      watch.last_run_at = new Date().toISOString();
+      watchListeners.forEach((l) => l(watch));
+      return { checked: 3, new_items: 0, matches: 0, evaluated: 0, generated: 0, errors: [] };
+    },
+    async watchSetFindingStatus(id, status) {
+      watch.findings = watch.findings.map((f) => (f.id === id ? { ...f, status } : f));
+      return watch;
+    },
+    async watchCreateJob(findingId) {
+      const f = watch.findings.find((x) => x.id === findingId)!;
+      const job = await this.createJob({ posting: `${f.title}\n\n${f.snippet}`, source_url: f.url, title: f.title, company: f.company });
+      f.job_id = job.id;
+      f.status = 'queued';
+      return job;
+    },
+    async watchOpenSite() {},
+    onWatch(cb) {
+      watchListeners.add(cb);
+      return () => watchListeners.delete(cb);
+    },
+    async syncProfile() {
+      return { profile: { path: settings.profile_path, exists: true, mtime: new Date().toISOString(), size: 50000, content: '' }, added: 0, updated: 0, removed: 0 };
+    },
+    async getProfile() {
+      return { path: settings.profile_path, exists: true, mtime: new Date().toISOString(), size: 49492, content: '# Profil\n\n> Aperçu indisponible dans le mode navigateur.\n\n| Champ | Info |\n|---|---|\n| Nom | Candidat Exemple |' };
+    },
+    async checkEnv() {
+      return {
+        claude: { path: '/usr/local/bin/claude', version: '2.1.241 (Claude Code)', ok: true },
+        auth: { mode: 'subscription' as const, logged_in: false, method: 'none', detail: 'non connecté : clique « Se connecter à Claude »' },
+        python: { path: '/usr/bin/python3', ok: true, docx: true },
+        soffice: { path: '/usr/local/bin/soffice', ok: true },
+        vault: true,
+        profile: true,
+        skill: true,
+        session_folder: true,
+      };
+    },
+    async loginClaude() {},
+    async openPath() {},
+    async revealPath() {},
+    async openInObsidian() {},
+    async pickFolder() {
+      return null;
+    },
+    async pickFile() {
+      return null;
+    },
+    onMenu() {
+      return () => undefined;
+    },
+    onProgress(cb) {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+  };
+}

@@ -1,0 +1,93 @@
+import { useMemo, useState } from 'react';
+import { Compass, Plus, Radar, Search, Settings } from 'lucide-react';
+import type { Job, JobStatus, ProfileInfo } from '@shared/types';
+import { JOB_STATUS_LABELS } from '@shared/types';
+import { formatDate, scoreClass } from './ui';
+
+const GROUP_ORDER: JobStatus[] = ['nouveau', 'evalue', 'genere', 'envoye', 'entretien', 'refus', 'abandonne'];
+
+export function Sidebar({
+  jobs,
+  selectedId,
+  onSelect,
+  onNew,
+  onSettings,
+  onProfile,
+  profile,
+  watchActive,
+  onWatch,
+}: {
+  jobs: Job[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  onNew: () => void;
+  onSettings: () => void;
+  onProfile: () => void;
+  profile: ProfileInfo | null;
+  watchActive: boolean;
+  onWatch: () => void;
+}) {
+  const [q, setQ] = useState('');
+  const groups = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    const filtered = jobs.filter((j) => !needle || `${j.title} ${j.company} ${j.posting.slice(0, 400)}`.toLowerCase().includes(needle));
+    const map = new Map<JobStatus, Job[]>();
+    for (const j of filtered) map.set(j.status, [...(map.get(j.status) ?? []), j]);
+    return GROUP_ORDER.filter((s) => map.has(s)).map((s) => ({ status: s, items: map.get(s)! }));
+  }, [jobs, q]);
+
+  return (
+    <aside className="sidebar">
+      <div className="sidebar-drag">
+        <div className="brand">
+          <Compass size={15} />
+          Boussole
+        </div>
+      </div>
+      <div className="sidebar-actions">
+        <div className="search">
+          <Search size={13} />
+          <input placeholder="Rechercher" value={q} onChange={(e) => setQ(e.target.value)} />
+        </div>
+        <button className="btn primary" onClick={onNew} title="Nouvelle annonce (⌘N)">
+          <Plus size={14} />
+        </button>
+      </div>
+      <div style={{ padding: '0 8px 6px' }}>
+        <button className={`job-item ${watchActive ? 'active' : ''}`} onClick={onWatch} style={{ gridTemplateColumns: 'auto 1fr' }}>
+          <Radar size={15} style={{ alignSelf: 'center' }} />
+          <span className="ji-title">Veille des offres</span>
+        </button>
+      </div>
+      <div className="job-list">
+        {groups.length === 0 && <p className="muted small" style={{ padding: '18px 10px' }}>{jobs.length ? 'Aucune annonce ne correspond.' : 'Aucune annonce pour l’instant. Colle une offre pour commencer.'}</p>}
+        {groups.map((g) => (
+          <div key={g.status}>
+            <div className="job-group-title">{JOB_STATUS_LABELS[g.status]}</div>
+            {g.items.map((j) => {
+              const ev = j.evaluations[0];
+              return (
+                <button key={j.id} className={`job-item ${j.id === selectedId ? 'active' : ''}`} onClick={() => onSelect(j.id)}>
+                  <span className="ji-title">{j.title || 'Annonce sans titre'}</span>
+                  {ev ? <span className={`score-pill ${scoreClass(ev.derived.overall)}`}>{ev.derived.overall}</span> : <span className="score-pill" style={{ opacity: 0.6 }}>—</span>}
+                  <span className="ji-sub">
+                    {j.company || 'Entreprise inconnue'} · {formatDate(j.created_at)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+      <div className="sidebar-footer">
+        <button className="profile-chip" onClick={onProfile} title={profile?.path ?? ''}>
+          <span className="avatar">SM</span>
+          <span>{profile?.exists ? `Fiche du ${profile.mtime ? formatDate(profile.mtime) : '?'}` : 'Fiche profil introuvable'}</span>
+        </button>
+        <button className="icon-btn" onClick={onSettings} title="Réglages (⌘,)">
+          <Settings size={16} />
+        </button>
+      </div>
+    </aside>
+  );
+}

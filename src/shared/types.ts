@@ -1,0 +1,525 @@
+// Shared contracts between the Electron main process and the renderer.
+// Keys are English, UI strings are French.
+
+export type JobStatus =
+  | 'nouveau'        // posting pasted, not evaluated yet
+  | 'evalue'         // evaluation done
+  | 'genere'         // CV + letter generated
+  | 'envoye'         // application sent
+  | 'entretien'      // interview stage
+  | 'refus'          // rejected
+  | 'abandonne';     // dropped by the user
+
+export const JOB_STATUS_LABELS: Record<JobStatus, string> = {
+  nouveau: 'À évaluer',
+  evalue: 'Évalué',
+  genere: 'Dossier prêt',
+  envoye: 'Envoyée',
+  entretien: 'Entretien',
+  refus: 'Refus',
+  abandonne: 'Abandonné',
+};
+
+export type ReqStatus = 'covered' | 'partial' | 'missing';
+export type ReqKind = 'must' | 'nice';
+
+export interface EvaluationMeta {
+  title: string;
+  company: string;
+  company_type: string;
+  sector: string;
+  location: string;
+  country: string;
+  contract: string;
+  seniority: string;
+  posting_language: 'fr' | 'en' | 'other';
+  languages_required: string[];
+  remote: string;
+  salary_stated: string | null;
+  deadline: string | null;
+  summary: string;
+  brand_color_hex: string | null;   // employer's main brand colour when known with confidence, e.g. "#86BC25"
+  brand_color_note: string;         // where it comes from / how sure
+}
+
+export interface ScoreDimension {
+  key: string;
+  label: string;
+  score: number;      // 0..100
+  weight: number;     // relative weight, any positive number
+  comment: string;
+}
+
+export interface Requirement {
+  text: string;
+  kind: ReqKind;
+  status: ReqStatus;
+  evidence: string;   // fact from the profile sheet, or what is missing
+  weight: number;     // 1..3
+}
+
+export interface Keyword {
+  keyword: string;
+  category: 'hard' | 'tool' | 'soft' | 'domain' | 'certification' | 'language' | 'other';
+  in_profile: boolean;
+  note: string;
+}
+
+export interface PackageRow {
+  step: string;            // "Entrée (ce poste)", "+2 ans", "+4 ans", "+6 ans"
+  role: string;
+  gross_annual_min_keur: number;
+  gross_annual_max_keur: number;
+  months: number;                       // 12 or 13 (13th month)
+  gross_monthly_eur: number;            // mid-point of the range / months
+  net_monthly_eur: number;              // after social contributions, before income tax
+  net_after_tax_monthly_eur: number;    // after income tax (single)
+  net_monthly_estimate: string;         // short text with the assumptions
+  reliability: 'faible' | 'moyenne' | 'bonne';
+  source: string;
+}
+
+export interface PackageBenefit {
+  item: string;                         // 13e mois, bonus, voiture de fonction, carte carburant, téléphone, tickets restaurant…
+  likelihood: 'mentionne' | 'probable' | 'possible' | 'peu_probable';
+  detail: string;                       // what is known or usual for this employer / grade
+  value_eur_year: number | null;        // estimated yearly value, null when unknown
+}
+
+export interface ComparisonCriterion {
+  criterion: string;
+  offer: string;
+  current: string;
+  advantage: 'offer' | 'current' | 'equal';
+}
+
+export interface TrajectoryRow {
+  horizon: string;         // "Aujourd'hui", "+2 ans", "+4 ans", "+6 ans"
+  if_join_role: string;
+  if_join_pay_keur: string;
+  if_stay_role: string;
+  if_stay_pay_keur: string;
+}
+
+export interface Comparison {
+  current_job_label: string;
+  criteria: ComparisonCriterion[];
+  trajectory: TrajectoryRow[];
+  exits_if_join: string[];
+  exits_if_stay: string[];
+  pros: string[];
+  cons: string[];
+  prestige: { score: number; comment: string };            // 1..5
+  ai_exposure: { status: 'menace' | 'augmente' | 'mixte'; comment: string };
+  verdict: string;
+}
+
+export interface LibraryBook {
+  title: string;
+  author: string;
+  status: 'lu' | 'en cours' | 'non commencé';
+  tags: string[];
+  why: string;
+  has_notes: boolean;
+  note_path: string;
+}
+
+/** A project found in the Obsidian vault (one folder or one stand-alone note). */
+export interface VaultProject {
+  name: string;
+  area: string;          // top-level folder it was found in (Projets, Clients…)
+  path: string;          // vault-relative path of the folder or note
+  hub_note: string;      // vault-relative path of the note used for the summary
+  notes_count: number;
+  tags: string[];
+  status: string;
+  created: string | null;
+  last_modified: string;
+  summary: string;
+  headings: string[];
+  other_notes: string[];
+}
+
+/** A vault project the model judged relevant to the posting. */
+export interface ProjectSuggestion {
+  name: string;
+  path: string;                        // vault-relative path, as given in <projects>
+  kind: 'professionnel' | 'personnel' | 'academique';
+  relevance: number;                   // 1..5
+  why: string;                         // the link with a precise requirement of the posting
+  proof_line: string;                  // CV bullet or letter sentence, honest, ready to use
+  confidentiality: 'public' | 'anonymiser' | 'interne';   // interne = do not cite client/internal details
+  to_verify: string;                   // what must be checked in the note before using it ('' if nothing)
+}
+
+/** A book from the Obsidian library that the model judged relevant to the posting. */
+export interface ReadingSuggestion {
+  title: string;
+  author: string;
+  status: 'lu' | 'en cours' | 'non commencé';   // as recorded in the library, never embellished
+  relevance: number;                             // 1..5
+  why: string;                                   // the link with the posting, one sentence
+  cv_line: string;                               // how to phrase it on the CV / in the letter, honestly
+}
+
+export interface Pitch {
+  differentiators: string[];
+  gaps_to_state: string[];
+  target_level: string;
+  questions_for_user: string[];
+  recommendation: 'postuler' | 'postuler_sous_conditions' | 'passer';
+  recommendation_reason: string;
+}
+
+export interface Evaluation {
+  meta: EvaluationMeta;
+  score: {
+    interview_chance: number;   // 0..100
+    verdict_line: string;
+    dimensions: ScoreDimension[];
+  };
+  requirements: Requirement[];
+  keywords: Keyword[];
+  packages: { note: string; rows: PackageRow[]; benefits: PackageBenefit[]; total_package_note: string };
+  comparison: Comparison;
+  pitch: Pitch;
+  reading: ReadingSuggestion[];
+  projects: ProjectSuggestion[];
+}
+
+// Derived in code, never asked to the model.
+export interface EvaluationDerived {
+  overall: number;             // weighted mean of dimensions, 0..100
+  must_coverage: number;       // 0..100, weighted (covered=1, partial=0.5)
+  nice_coverage: number;
+  keyword_coverage: number;    // share of keywords in profile
+}
+
+export interface EvaluationRun {
+  id: string;
+  created_at: string;
+  model: string;
+  web_search: boolean;
+  duration_ms: number;
+  cost_usd: number | null;
+  profile_mtime: string;       // mtime of the profile sheet used
+  evaluation: Evaluation;
+  derived: EvaluationDerived;
+  vault_note_path: string | null;
+}
+
+export interface GeneratedFile {
+  kind: 'cv' | 'letter' | 'spec' | 'other';
+  format: 'docx' | 'pdf' | 'json' | 'md';
+  label: string;
+  path_vault: string | null;
+  path_session: string | null;
+}
+
+export interface KeywordCoverage {
+  keyword: string;
+  in_cv: boolean;
+  in_letter: boolean;
+  true_for_profile: boolean;
+}
+
+export interface CoverEmail {
+  lang: 'fr' | 'en';
+  subject: string;
+  body: string;
+  path_vault: string | null;
+  path_session: string | null;
+}
+
+export interface GenerationResult {
+  folder: string;
+  lang: 'fr' | 'en';
+  cover_email: CoverEmail | null;
+  files: GeneratedFile[];
+  pages: { cv: number | null; letter: number | null };
+  keyword_coverage: KeywordCoverage[];
+  to_verify: string[];
+  gaps_stated: string[];
+  notes: string;
+}
+
+export interface GenerateOptions {
+  theme?: string | { accent: string; name?: string };
+  instructions?: string;
+  cover_email?: { wanted: boolean; lang: 'fr' | 'en' };
+}
+
+export interface GenerationRun {
+  id: string;
+  created_at: string;
+  lang: 'fr' | 'en';
+  model: string;
+  duration_ms: number;
+  cost_usd: number | null;
+  result: GenerationResult | null;
+  error: string | null;
+  log: string[];
+}
+
+export interface InterviewQuestion {
+  category: 'presentation' | 'motivation' | 'parcours' | 'technique' | 'comportementale' | 'manques' | 'cas_pratique' | 'culture' | 'logistique';
+  question: string;
+  why_asked: string;
+  suggested_answer: string;      // in the first person, STAR when behavioural, only facts from the sources
+  proof_points: string[];
+  pitfalls: string;
+  difficulty: number;            // 1..3
+}
+
+export interface InterviewPrep {
+  format_guess: string;          // likely format of the interview (who, how long, stages)
+  pitch: {
+    elevator_30s: string;
+    presentation_2min: string[]; // paragraphs
+    key_messages: string[];      // 3..5 messages to land
+  };
+  questions: InterviewQuestion[];
+  gap_handling: Array<{ gap: string; response: string }>;
+  questions_to_ask: Array<{ question: string; purpose: string }>;
+  case_exercise: { likely: boolean; description: string; approach: string };
+  use_cases: Array<{ title: string; likelihood: 'probable' | 'possible'; description: string; what_is_expected: string; how_to_prepare: string }>;
+  topics_to_prepare: Array<{ topic: string; why: string; what_to_review: string }>;
+  expectations: string[];        // what the panel expects at this grade / for this role
+  salary_and_logistics: { expected_questions: string[]; suggested_positions: string[] };
+  closing: string;
+  checklist: string[];
+}
+
+export interface InterviewRun {
+  id: string;
+  created_at: string;
+  lang: 'fr' | 'en';
+  model: string;
+  duration_ms: number;
+  cost_usd: number | null;
+  notes: string;                 // what the user told about the interview (names, format, stage)
+  prep: InterviewPrep;
+  vault_note_path: string | null;
+}
+
+/** A precision given by the user on a point raised by the evaluation, the dossier or a selected project. */
+export interface Answer {
+  id: string;
+  source: 'evaluation' | 'generation' | 'projet' | 'libre' | 'exigence' | 'mot_cle';
+  question: string;
+  answer: string;
+  to_profile: boolean;     // keep in the Obsidian profile sheet: written there (or updated / removed) each time the precisions are saved
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Job {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  status: JobStatus;
+  title: string;          // best-known title (from meta or user)
+  company: string;
+  source_url: string;
+  posting: string;
+  notes: string;
+  evaluations: EvaluationRun[];
+  generations: GenerationRun[];
+  reading_selected: string[];   // titles the user confirmed for the CV (read, or started before sending)
+  projects_selected: string[];  // vault paths of the projects the user wants used in the dossier
+  interviews: InterviewRun[];
+  answers: Answer[];
+}
+
+/** Where the facts about the candidate come from. The Obsidian sheet is one source among others; the app works without it. */
+export interface ProfileSource {
+  id: string;
+  kind: 'obsidian' | 'document' | 'questionnaire';
+  label: string;
+  path: string;            // original file (Obsidian sheet, imported CV / document) or the questionnaire markdown
+  text_path: string;       // converted markdown/text used in prompts (same as path for .md/.txt)
+  chars: number;
+  imported_at: string;
+  enabled: boolean;
+}
+
+export interface ProfileQuestion {
+  id: string;
+  topic: 'identite' | 'experience' | 'competences' | 'formation' | 'langues' | 'mobilite' | 'motivation' | 'logistique' | 'autre';
+  question: string;
+  why: string;
+  placeholder: string;
+}
+
+export interface ProfileComposite {
+  text: string;                 // the concatenated profile text handed to the prompts
+  sources: ProfileSource[];     // enabled sources that contributed, in order
+  composite_path: string;       // markdown file written with the composite (used as PROFILE_PATH for generation)
+  has_obsidian: boolean;
+}
+
+export interface Settings {
+  vault_path: string;
+  profile_path: string;
+  strategy_note_path: string;
+  session_candidatures_path: string;
+  vault_candidatures_path: string;
+  skill_path: string;
+  claude_path: string;
+  model_eval: string;       // e.g. "sonnet", "opus", "fable"
+  model_gen: string;
+  web_search: boolean;
+  current_job_label: string;
+  current_salary_keur: number;
+  current_job_notes: string;
+  write_vault_notes: boolean;
+  auth_mode: 'auto' | 'subscription' | 'api_key';   // auto: API key if the shell defines one, else Claude login
+  signature_image: string;   // PNG/JPG of the handwritten signature inserted at the bottom of each letter ('' = none)
+  use_library: boolean;      // look for relevant books in the Obsidian library during evaluation
+  use_projects: boolean;     // look for relevant projects in the vault during evaluation
+  project_folders: string;   // comma-separated vault folders to scan for projects
+  profile_sources: ProfileSource[];   // imported documents and questionnaires (the Obsidian sheet is settings.profile_path)
+}
+
+/** Job-board watch: sites, what the user is looking for, what was found. */
+export interface WatchSite {
+  id: string;
+  name: string;
+  url: string;                       // listing URL: RSS feed, Workday career site root, or any page
+  kind: 'rss' | 'workday' | 'generic';
+  enabled: boolean;
+  last_checked_at: string | null;
+  last_error: string | null;
+  last_count: number;                // items seen at the last check
+  notes: string;                     // e.g. "employé de l'État, ressortissant UE, niveau master"
+}
+
+export interface WatchCriteria {
+  description: string;               // free text: what the user is looking for (roles, level, sectors, constraints)
+  keywords_include: string[];
+  keywords_exclude: string[];
+  locations: string[];
+  min_score: number;                 // overall score at or above which the dossier is generated automatically
+  auto_evaluate: boolean;            // evaluate matching postings automatically
+  auto_generate: boolean;            // generate CV + letter when score >= min_score
+  generate_lang: 'auto' | 'fr' | 'en';
+  with_email: boolean;
+  interval_hours: number;            // how often sites are checked while the app runs
+  max_auto_per_day: number;          // cap on automatic evaluations per day (cost guard)
+}
+
+export interface WatchFinding {
+  id: string;
+  site_id: string;
+  url: string;
+  title: string;
+  company: string;
+  location: string;
+  posted_at: string | null;
+  first_seen_at: string;
+  snippet: string;
+  decision: 'match' | 'no_match' | 'unknown';
+  decision_reason: string;
+  status: 'new' | 'queued' | 'evaluated' | 'generated' | 'ignored' | 'error';
+  job_id: string | null;
+  score: number | null;
+  error: string | null;
+}
+
+export interface WatchState {
+  sites: WatchSite[];
+  criteria: WatchCriteria;
+  findings: WatchFinding[];
+  last_run_at: string | null;
+  running: boolean;                  // a check is in progress (main sets it around runWatch; never persisted as true)
+  auto_today: { date: string; count: number };
+  log: string[];                     // last run messages (bounded)
+}
+
+export interface WatchRunSummary {
+  checked: number;
+  new_items: number;
+  matches: number;
+  evaluated: number;
+  generated: number;
+  errors: string[];
+}
+
+export interface AppState {
+  settings: Settings;
+  jobs: Job[];
+  watch: WatchState;
+}
+
+/** Outcome of writing a job's precisions into the Obsidian sheet. */
+export interface ProfileSyncResult {
+  profile: ProfileInfo;
+  added: number;
+  updated: number;
+  removed: number;
+}
+
+export interface ProfileInfo {
+  path: string;
+  exists: boolean;
+  mtime: string | null;
+  size: number;
+  content: string;
+}
+
+export interface EnvCheck {
+  claude: { path: string | null; version: string | null; ok: boolean };
+  auth: { mode: Settings['auth_mode']; logged_in: boolean; method: string; detail: string };
+  python: { path: string | null; ok: boolean; docx: boolean };
+  soffice: { path: string | null; ok: boolean };
+  vault: boolean;
+  profile: boolean;
+  skill: boolean;
+  session_folder: boolean;
+}
+
+export type ProgressEvent =
+  | { type: 'status'; jobId: string; task: TaskKind; message: string }
+  | { type: 'log'; jobId: string; task: TaskKind; line: string }
+  | { type: 'done'; jobId: string; task: TaskKind }
+  | { type: 'error'; jobId: string; task: TaskKind; message: string };
+
+export type TaskKind = 'evaluate' | 'generate' | 'interview' | 'questions' | 'watch';
+
+export interface BoussoleApi {
+  getState(): Promise<AppState>;
+  saveSettings(s: Settings): Promise<Settings>;
+  createJob(input: { posting: string; source_url?: string; title?: string; company?: string }): Promise<Job>;
+  updateJob(id: string, patch: Partial<Pick<Job, 'posting' | 'source_url' | 'title' | 'company' | 'notes' | 'status' | 'reading_selected' | 'projects_selected' | 'answers'>>): Promise<Job>;
+  syncProfile(jobId: string): Promise<ProfileSyncResult>;   // writes the job's precisions flagged « Dans la fiche » into the Obsidian sheet
+  // profile sources (no-vault mode)
+  getProfileComposite(): Promise<ProfileComposite>;
+  importProfileDocument(): Promise<ProfileSource | null>;          // opens a file dialog (docx, pdf, txt, md)
+  removeProfileSource(id: string): Promise<Settings>;
+  toggleProfileSource(id: string, enabled: boolean): Promise<Settings>;
+  askProfileQuestions(jobId: string | null): Promise<ProfileQuestion[]>;   // Claude call: questions to fill the gaps
+  saveQuestionnaire(answers: Array<{ question: string; answer: string; topic: string }>): Promise<ProfileSource>;
+  // watch
+  watchSaveSites(sites: WatchSite[]): Promise<WatchState>;
+  watchSaveCriteria(criteria: WatchCriteria): Promise<WatchState>;
+  watchRunNow(siteId?: string): Promise<WatchRunSummary>;
+  watchSetFindingStatus(id: string, status: WatchFinding['status']): Promise<WatchState>;
+  watchCreateJob(findingId: string): Promise<Job>;                  // fetch the posting text and create a job (no evaluation)
+  watchOpenSite(siteId: string): Promise<void>;                     // opens the site in an app window sharing the watcher's session (to pass a human check once)
+  onWatch(cb: (state: WatchState) => void): () => void;
+  deleteJob(id: string): Promise<void>;
+  evaluate(id: string): Promise<Job>;
+  generate(id: string, lang: 'fr' | 'en', options?: GenerateOptions): Promise<Job>;
+  prepareInterview(id: string, lang: 'fr' | 'en', notes: string): Promise<Job>;
+  cancel(id: string): Promise<void>;
+  getProfile(): Promise<ProfileInfo>;
+  checkEnv(): Promise<EnvCheck>;
+  loginClaude(): Promise<void>;        // opens Terminal.app on `claude auth login` (the user authorises in the browser and pastes the code)
+  openPath(p: string): Promise<void>;
+  revealPath(p: string): Promise<void>;
+  openInObsidian(p: string): Promise<void>;
+  pickFolder(current: string): Promise<string | null>;
+  pickFile(current: string): Promise<string | null>;
+  onProgress(cb: (e: ProgressEvent) => void): () => void;
+  onMenu(cb: (command: string) => void): () => void;
+}

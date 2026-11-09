@@ -1,0 +1,148 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { app } from 'electron';
+import type { AppState, Job, Settings, WatchState } from '@shared/types';
+
+const HOME = os.homedir();
+const VAULT = path.join(HOME, 'Documents/Obsidian');
+
+export const DEFAULT_SETTINGS: Settings = {
+  vault_path: VAULT,
+  profile_path: path.join(VAULT, 'Profil.md'),
+  strategy_note_path: path.join(VAULT, 'Où postuler.md'),
+  vault_candidatures_path: path.join(VAULT, 'Candidatures'),
+  session_candidatures_path: path.join(HOME, 'Documents/Candidatures'),
+  skill_path: path.join(HOME, '.claude/skills/candidature-ats'),
+  claude_path: '',
+  model_eval: 'opus',
+  model_gen: 'opus',
+  web_search: true,
+  current_job_label: '',
+  current_salary_keur: 38,
+  current_job_notes: '',
+  write_vault_notes: true,
+  auth_mode: 'subscription',
+  signature_image: path.join(HOME, '.claude/skills/candidature-ats/assets/signature.png'),
+  use_library: true,
+  use_projects: true,
+  project_folders: 'Projets',
+  profile_sources: [],
+};
+
+export const DEFAULT_WATCH: WatchState = {
+  sites: [],
+  criteria: {
+    description:
+      '',
+    keywords_include: [],
+    keywords_exclude: [],
+    locations: [],
+    min_score: 65,
+    auto_evaluate: true,
+    auto_generate: true,
+    generate_lang: 'auto',
+    with_email: false,
+    interval_hours: 6,
+    max_auto_per_day: 6,
+  },
+  findings: [],
+  last_run_at: null,
+  running: false,
+  auto_today: { date: '', count: 0 },
+  log: [],
+};
+
+let state: AppState | null = null;
+
+function storePath(): string {
+  return path.join(app.getPath('userData'), 'store.json');
+}
+
+export function runsDir(): string {
+  const p = path.join(app.getPath('userData'), 'runs');
+  fs.mkdirSync(p, { recursive: true });
+  return p;
+}
+
+export function loadState(): AppState {
+  if (state) return state;
+  try {
+    const raw = fs.readFileSync(storePath(), 'utf8');
+    const parsed = JSON.parse(raw) as Partial<AppState>;
+    const w = (parsed as Partial<AppState>).watch;
+    state = {
+      watch: {
+        ...DEFAULT_WATCH,
+        ...(w ?? {}),
+        criteria: { ...DEFAULT_WATCH.criteria, ...(w?.criteria ?? {}) },
+        sites: Array.isArray(w?.sites) ? w!.sites : DEFAULT_WATCH.sites,
+        findings: Array.isArray(w?.findings) ? w!.findings : [],
+        log: Array.isArray(w?.log) ? w!.log : [],
+        running: false, // a check never survives a restart
+      },
+      settings: { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) },
+      jobs: Array.isArray(parsed.jobs) ? (parsed.jobs as Job[]).map((j) => ({ ...j, reading_selected: Array.isArray(j.reading_selected) ? j.reading_selected : [], projects_selected: Array.isArray(j.projects_selected) ? j.projects_selected : [], interviews: Array.isArray(j.interviews) ? j.interviews : [], answers: Array.isArray(j.answers) ? j.answers : [] })) : [],
+    };
+  } catch {
+    state = { settings: { ...DEFAULT_SETTINGS }, jobs: [], watch: JSON.parse(JSON.stringify(DEFAULT_WATCH)) as WatchState };
+  }
+  return state;
+}
+
+export function saveState(): void {
+  if (!state) return;
+  const p = storePath();
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  const tmp = p + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(state, null, 2), 'utf8');
+  fs.renameSync(tmp, p);
+}
+
+export function getSettings(): Settings {
+  return loadState().settings;
+}
+
+export function setSettings(s: Settings): Settings {
+  const st = loadState();
+  st.settings = { ...DEFAULT_SETTINGS, ...s };
+  saveState();
+  return st.settings;
+}
+
+export function getWatch(): WatchState {
+  return loadState().watch;
+}
+
+export function setWatch(w: WatchState): WatchState {
+  const st = loadState();
+  st.watch = w;
+  saveState();
+  return st.watch;
+}
+
+export function getJob(id: string): Job {
+  const job = loadState().jobs.find((j) => j.id === id);
+  if (!job) throw new Error(`Annonce introuvable (${id})`);
+  return job;
+}
+
+export function upsertJob(job: Job): Job {
+  const st = loadState();
+  const i = st.jobs.findIndex((j) => j.id === job.id);
+  job.updated_at = new Date().toISOString();
+  if (i >= 0) st.jobs[i] = job;
+  else st.jobs.unshift(job);
+  saveState();
+  return job;
+}
+
+export function removeJob(id: string): void {
+  const st = loadState();
+  st.jobs = st.jobs.filter((j) => j.id !== id);
+  saveState();
+}
+
+export function newId(): string {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}

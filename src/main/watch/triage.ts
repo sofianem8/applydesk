@@ -1,0 +1,203 @@
+// Triage of the postings found by the watch: one cheap Claude call per batch (no tools, Sonnet), with a
+// keyword-rule fallback when the CLI is unavailable. Everything but `triageWithClaude` is pure and testable.
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Settings, WatchCriteria, WatchSite } from '@shared/types';
+import { WATCH_TRIAGE_SCHEMA } from '@shared/schema';
+import { runClaude } from '../claude';
+import { resolveClaude } from '../env';
+
+export interface TriageInput {
+  id: string;
+  site: string;       // site name
+  title: string;
+  location: string;
+  posted: string;     // ISO date or ''
+  snippet: string;
+}
+
+export interface TriageDecision {
+  id: string;
+  match: boolean;
+  reason: string;
+  title_clean: string;
+  company: string;
+  location: string;
+}
+
+export interface TriageResult {
+  decisions: Map<string, TriageDecision>;
+  fallback: boolean;        // true when the keyword rule decided (CLI unavailable or call failed)
+  fallback_reason: string;  // '' when Claude answered
+  cost_usd: number;
+}
+
+export const TRIAGE_BATCH = 60;
+export const TRIAGE_MODEL = 'sonnet';
+export const TRIAGE_BUDGET_USD = 1;
+
+// ---------------------------------------------------------------------------------------------- keyword rules
+
+function norm(s: string): string {
+  return (s ?? '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '');
+}
+
+function containsTerm(haystack: string, term: string): boolean {
+  const t = norm(term).trim();
+  if (!t) return false;
+  const h = norm(haystack);
+  // short acronyms (IA, AI, BI…) must stand as whole words, longer terms may be substrings (Power Apps / PowerApps…)
+  if (t.length <= 3) return new RegExp(`(^|[^a-z0-9])${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9]|$)`).test(h);
+  return h.includes(t);
+}
+
+/** The exclude term found in the title, or null. Applied before triage (saves a Claude call per obvious miss). */
+export function excludedBy(criteria: WatchCriteria, title: string): string | null {
+  for (const term of criteria.keywords_exclude) if (containsTerm(title, term)) return term;
+  return null;
+}
+
+/** Fallback rule: match when any include term appears in the title or the snippet. */
+export function keywordDecision(criteria: WatchCriteria, input: TriageInput): TriageDecision {
+  const text = `${input.title}\n${input.snippet}`;
+  const hit = criteria.keywords_include.find((k) => containsTerm(text, k));
+  return {
+    id: input.id,
+    match: !!hit,
+    reason: hit ? `règle mots-clés : « ${hit} » présent` : 'règle mots-clés : aucun terme recherché dans le titre ou l’extrait',
+    title_clean: input.title,
+    company: '',
+    location: input.location,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------- prompt
+
+function template(): string {
+  const candidates = [path.join(__dirname, 'prompts', 'watch-triage.md'), path.join(__dirname, '..', '..', 'src', 'main', 'prompts', 'watch-triage.md'), path.join(__dirname, '..', 'prompts', 'watch-triage.md')];
+  for (const c of candidates) if (fs.existsSync(c)) return fs.readFileSync(c, 'utf8');
+  throw new Error('Modèle de prompt introuvable : watch-triage.md');
+}
+
+export function fill(tpl: string, vars: Record<string, string>): string {
+  return tpl.replace(/\{\{([A-Z_]+)\}\}/g, (_, k: string) => (k in vars ? vars[k] : `{{${k}}}`));
+}
+
+export function criteriaBlock(c: WatchCriteria): string {
+  return [
+    `Description : ${c.description.trim() || '(non renseignée)'}`,
+    `Lieux acceptés (locations) : ${c.locations.length ? c.locations.join(', ') : '(tous)'}`,
+    `Indices favorables (keywords_include) : ${c.keywords_include.join(', ') || '(aucun)'}`,
+    `Indices défavorables (keywords_exclude) : ${c.keywords_exclude.join(', ') || '(aucun)'}`,
+  ].join('\n');
+}
+
+export function sitesBlock(sites: WatchSite[]): string {
+  return sites.map((s) => `- ${s.name} (${s.kind}) → ${s.notes.trim() || '(pas de note)'}`).join('\n') || '(aucun site)';
+}
+
+function cell(s: string): string {
+  return (s ?? '').replace(/\s+/g, ' ').replace(/\|/g, '/').trim();
+}
+
+export function itemsBlock(items: TriageInput[]): string {
+  return items.map((i) => `${i.id} | ${cell(i.site)} | ${cell(i.title)} | ${cell(i.location) || '—'} | ${i.posted || '—'} | ${cell(i.snippet).slice(0, 400) || '—'}`).join('\n');
+}
+
+export function buildTriagePrompt(criteria: WatchCriteria, sites: WatchSite[], items: TriageInput[]): string {
+  return fill(template(), {
+    TODAY: new Date().toISOString().slice(0, 10),
+    CRITERIA: criteriaBlock(criteria),
+    SITES_NOTES: sitesBlock(sites),
+    ITEMS: itemsBlock(items),
+  });
+}
+
+// ---------------------------------------------------------------------------------------------- Claude call
+
+interface TriageOutput {
+  items: TriageDecision[];
+}
+
+export function isUnavailableError(message: string): boolean {
+  return /crédit|credit|session claude|not logged|login|authenticate|oauth|introuvable|impossible de lancer|ENOENT/i.test(message);
+}
+
+/**
+ * Decides which postings deserve a full evaluation. One `claude -p` call per batch of TRIAGE_BATCH items
+ * (no tools, Sonnet, 1 $ cap). On an unavailable CLI (no credit, not logged in, binary missing) or any
+ * failure of the call, every item of the batch gets the keyword rule and `fallback` is set.
+ */
+export async function triageItems(settings: Settings, criteria: WatchCriteria, sites: WatchSite[], inputs: TriageInput[], runDir: string, log: (line: string) => void): Promise<TriageResult> {
+  const result: TriageResult = { decisions: new Map(), fallback: false, fallback_reason: '', cost_usd: 0 };
+  if (!inputs.length) return result;
+  const applyFallback = (batch: TriageInput[], why: string) => {
+    result.fallback = true;
+    result.fallback_reason = result.fallback_reason || why;
+    for (const i of batch) result.decisions.set(i.id, keywordDecision(criteria, i));
+  };
+
+  const claudePath = resolveClaude(settings);
+  if (!claudePath) {
+    applyFallback(inputs, 'CLI claude introuvable');
+    log('Tri par la règle des mots-clés : le CLI claude est introuvable (indique son chemin dans les réglages).');
+    return result;
+  }
+
+  for (let start = 0; start < inputs.length; start += TRIAGE_BATCH) {
+    const batch = inputs.slice(start, start + TRIAGE_BATCH);
+    const prompt = buildTriagePrompt(criteria, sites, batch);
+    try {
+      fs.mkdirSync(runDir, { recursive: true });
+      fs.writeFileSync(path.join(runDir, `triage-prompt-${start / TRIAGE_BATCH + 1}.md`), prompt, 'utf8');
+    } catch {
+      /* non-blocking */
+    }
+    try {
+      const res = await runClaude<TriageOutput>({
+        claudePath,
+        prompt,
+        schema: WATCH_TRIAGE_SCHEMA,
+        model: TRIAGE_MODEL,
+        cwd: runDir,
+        tools: [],
+        allowedTools: [],
+        authMode: settings.auth_mode,
+        maxBudgetUsd: TRIAGE_BUDGET_USD,
+      });
+      result.cost_usd += res.cost_usd ?? 0;
+      try {
+        fs.writeFileSync(path.join(runDir, `triage-result-${start / TRIAGE_BATCH + 1}.json`), JSON.stringify(res.output, null, 2), 'utf8');
+      } catch {
+        /* non-blocking */
+      }
+      const byId = new Map((res.output?.items ?? []).map((d) => [d.id, d]));
+      let missing = 0;
+      for (const i of batch) {
+        const d = byId.get(i.id);
+        if (d) {
+          result.decisions.set(i.id, { id: i.id, match: !!d.match, reason: (d.reason ?? '').trim(), title_clean: (d.title_clean ?? '').trim() || i.title, company: (d.company ?? '').trim(), location: (d.location ?? '').trim() || i.location });
+        } else {
+          missing++;
+          result.decisions.set(i.id, keywordDecision(criteria, i));
+        }
+      }
+      if (missing) log(`Tri : ${missing} offre(s) absente(s) de la réponse de Claude, décidée(s) par la règle des mots-clés.`);
+    } catch (e) {
+      const msg = (e as Error).message ?? String(e);
+      const why = msg.split('\n')[0];
+      if (isUnavailableError(msg)) {
+        // no credit / not logged in / binary missing: the remaining batches would fail the same way, no more spawns
+        applyFallback(inputs.slice(start), why);
+        log(`Claude indisponible (${why}) : tri par la règle des mots-clés pour les ${inputs.length - start} offre(s) restante(s).`);
+        break;
+      }
+      applyFallback(batch, why);
+      log(`Tri Claude en échec (${why}) : tri par la règle des mots-clés.`);
+    }
+  }
+  return result;
+}

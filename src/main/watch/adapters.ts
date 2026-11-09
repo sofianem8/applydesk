@@ -1,0 +1,272 @@
+// Listing adapters that need no Electron: RSS 2.0 feeds and Workday career sites (public JSON API).
+// The 'generic' adapter (hidden BrowserWindow) lives in ./generic.ts so this file stays testable with plain Node.
+
+export interface ListingItem {
+  url: string;
+  title: string;
+  company: string;            // '' when the source does not say (the caller falls back to the site name)
+  location: string;
+  posted_at: string | null;   // ISO date (YYYY-MM-DD) or null
+  snippet: string;            // plain text, 400 chars max
+}
+
+export const BROWSER_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
+const FETCH_TIMEOUT_MS = 25_000;
+const WORKDAY_PAGE = 20;
+const WORKDAY_MAX = 200;
+
+// ---------------------------------------------------------------------------------------------- helpers
+
+/**
+ * Canonical form used to decide whether a posting was already seen: https, lower-case host without www,
+ * no hash, no tracking parameters (utm_*, fbclid, gclid, mc_*), sorted query, no trailing slash.
+ */
+export function normalizeUrl(u: string): string {
+  const s = (u ?? '').trim();
+  if (!s) return '';
+  try {
+    const url = new URL(s);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return s.replace(/#.*$/, '').replace(/\/+$/, '');
+    url.protocol = 'https:';
+    url.hash = '';
+    url.hostname = url.hostname.toLowerCase().replace(/^www\./, '');
+    for (const k of [...url.searchParams.keys()]) if (/^(utm_|fbclid|gclid|mc_)/i.test(k)) url.searchParams.delete(k);
+    url.searchParams.sort();
+    return url.toString().replace(/\?$/, '').replace(/\/+$/, '');
+  } catch {
+    return s.replace(/#.*$/, '').replace(/^http:\/\//i, 'https://').replace(/\/+$/, '');
+  }
+}
+
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', rsquo: '’', lsquo: '‘', ldquo: '“', rdquo: '”', hellip: '…', eacute: 'é', egrave: 'è', agrave: 'à', ccedil: 'ç', ocirc: 'ô', ecirc: 'ê', icirc: 'î', ucirc: 'û', euml: 'ë', iuml: 'ï', uuml: 'ü', ugrave: 'ù', acirc: 'â', ndash: '–', mdash: '—', laquo: '«', raquo: '»', deg: '°', euro: '€' };
+
+export function decodeEntities(s: string): string {
+  return s
+    .replace(/&#x([0-9a-f]+);/gi, (_, h: string) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d: string) => String.fromCodePoint(parseInt(d, 10)))
+    .replace(/&([a-z]+);/gi, (m, name: string) => ENTITIES[name.toLowerCase()] ?? m);
+}
+
+/** HTML → readable text: drops script/style/nav/header/footer/aside, keeps line breaks on block boundaries. */
+export function htmlToText(html: string): string {
+  let s = html ?? '';
+  s = s.replace(/<!--[\s\S]*?-->/g, '');
+  s = s.replace(/<(script|style|noscript|svg|nav|header|footer|aside|iframe|form)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ');
+  s = s.replace(/<br\s*\/?>/gi, '\n');
+  s = s.replace(/<\/(p|div|li|h[1-6]|tr|section|article|ul|ol|table|blockquote|dd|dt)>/gi, '\n');
+  s = s.replace(/<li\b[^>]*>/gi, '• ');
+  s = s.replace(/<[^>]+>/g, ' ');
+  s = decodeEntities(s);
+  s = s.replace(/[ \t ]+/g, ' ');
+  s = s.replace(/ *\n */g, '\n');
+  s = s.replace(/\n{3,}/g, '\n\n');
+  return s.trim();
+}
+
+/** Text of the main content of an HTML page (main / article / role=main, else body), ready for a prompt. */
+export function mainContentText(html: string, maxChars = 25_000): string {
+  const pick = (re: RegExp) => {
+    const m = html.match(re);
+    return m ? m[0] : null;
+  };
+  const region = pick(/<main\b[\s\S]*?<\/main>/i) ?? pick(/<[a-z]+\b[^>]*role=["']main["'][\s\S]*?<\/(?:div|section)>\s*(?=<footer|<\/body)/i) ?? pick(/<article\b[\s\S]*?<\/article>/i) ?? pick(/<body\b[\s\S]*?<\/body>/i) ?? html;
+  let text = htmlToText(region);
+  const qui = text.search(/Qui recrute/i);
+  if (qui > 0) text = text.slice(qui);
+  return text.slice(0, maxChars);
+}
+
+export async function fetchText(url: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}): Promise<{ status: number; text: string; url: string }> {
+  const res = await fetch(url, {
+    method: init.method ?? 'GET',
+    headers: { 'User-Agent': BROWSER_UA, 'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.8', ...(init.headers ?? {}) },
+    body: init.body,
+    redirect: 'follow',
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`HTTP ${res.status} sur ${url.slice(0, 120)}`);
+  return { status: res.status, text, url: res.url || url };
+}
+
+export function toIsoDate(s: string | null | undefined): string | null {
+  if (!s) return null;
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
+}
+
+function clip(s: string, n: number): string {
+  const t = s.replace(/\s+/g, ' ').trim();
+  return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t;
+}
+
+// ---------------------------------------------------------------------------------------------- RSS
+
+function tag(block: string, name: string): string {
+  const m = block.match(new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`, 'i'));
+  if (!m) return '';
+  let v = m[1].trim();
+  const cdata = v.match(/^<!\[CDATA\[([\s\S]*?)\]\]>$/);
+  if (cdata) v = cdata[1];
+  return v.trim();
+}
+
+/** "Qui recrute ? L’ALIA (Autorité…) est un établissement…" → "L’ALIA" ; '' when the pattern is absent. */
+export function companyFromDescription(text: string): string {
+  const m = text.match(/Qui recrute\s*\?\s*([^\n]+)/i);
+  if (!m) return '';
+  let s = m[1].trim();
+  s = s.split(/\s(?:est|sont|recherche|recrute|souhaite|propose|a pour)\s/i)[0];
+  s = s.split(/\s[–—-]\s|\s\(|,\s|\.\s|\s:|Ressources Humaines|Service du personnel|E-mail|Tél/i)[0];
+  // "Centre pour le développement moteur et corporelDario DA SILVA" → the contact person's name is glued to the recruiter
+  s = s.replace(/([a-zéèêàçôû])(?:[A-ZÉ][a-zéèêàçôû-]+\s)+[A-ZÉ]{2,}.*$/, '$1');
+  s = s.replace(/[.,;:]$/, '').trim();
+  return s.length > 80 ? '' : s;
+}
+
+export function parseRss(xml: string): ListingItem[] {
+  const items: ListingItem[] = [];
+  const re = /<item\b[^>]*>([\s\S]*?)<\/item>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(xml))) {
+    const block = m[1];
+    // <guid> is a fallback only when it is a real URL (isPermaLink="false" guids are opaque ids)
+    const guid = decodeEntities(tag(block, 'guid'));
+    const link = decodeEntities(tag(block, 'link')) || (/^https?:\/\//i.test(guid) ? guid : '');
+    const title = htmlToText(decodeEntities(tag(block, 'title')));
+    if (!link || !title) continue;
+    const descText = htmlToText(decodeEntities(tag(block, 'description')));
+    items.push({
+      url: normalizeUrl(link),
+      title,
+      company: companyFromDescription(descText),
+      location: '',
+      posted_at: toIsoDate(tag(block, 'pubDate') || tag(block, 'dc:date')),
+      snippet: clip(descText, 400),
+    });
+  }
+  return items;
+}
+
+export async function fetchRss(url: string): Promise<ListingItem[]> {
+  const { text } = await fetchText(url, { headers: { Accept: 'application/rss+xml, application/xml, text/xml, */*' } });
+  if (!/<rss\b|<feed\b|<item\b/i.test(text)) throw new Error('La réponse n’est pas un flux RSS (page HTML ou vérification anti-robot ?)');
+  return parseRss(text);
+}
+
+/** Detail page of an RSS item: main content as text (certaines pages publiques répondent to a browser User-Agent). */
+export async function fetchRssDetail(url: string): Promise<string> {
+  const { text } = await fetchText(normalizeUrl(url), { headers: { Accept: 'text/html,application/xhtml+xml' } });
+  return mainContentText(text);
+}
+
+// ---------------------------------------------------------------------------------------------- Workday
+
+export interface WorkdayTarget {
+  host: string;      // exemple.wd3.myworkdayjobs.com
+  tenant: string;    // exemple
+  site: string;      // Global_Experienced_Careers
+  locale: string;    // '' or 'en-US'
+  searchText: string;
+}
+
+/** "https://<tenant>.wd<N>.myworkdayjobs.com/[<locale>/]<site>?q=<text>" → tenant, site, searchText. */
+export function parseWorkdayUrl(url: string): WorkdayTarget {
+  const u = new URL(url);
+  const host = u.host;
+  const tenant = host.split('.')[0];
+  const segs = u.pathname.split('/').filter(Boolean);
+  let locale = '';
+  if (segs[0] && /^[a-z]{2}-[A-Z]{2}$/.test(segs[0])) locale = segs.shift() as string;
+  const site = segs[0];
+  if (!/myworkdayjobs\.com$/i.test(host) || !site) throw new Error('URL Workday non reconnue (attendu : https://<tenant>.wd<N>.myworkdayjobs.com/<site>?q=…)');
+  return { host, tenant, site, locale, searchText: u.searchParams.get('q') ?? '' };
+}
+
+/** "Posted 2 Days Ago" / "Posted Today" / "Posted Yesterday" / "Posted 30+ Days Ago" → ISO date (approximate). */
+export function postedOnToIso(postedOn: string | undefined, now = new Date()): string | null {
+  if (!postedOn) return null;
+  const s = postedOn.toLowerCase();
+  const d = new Date(now);
+  if (/today|aujourd/.test(s)) return d.toISOString().slice(0, 10);
+  if (/yesterday|hier/.test(s)) {
+    d.setDate(d.getDate() - 1);
+    return d.toISOString().slice(0, 10);
+  }
+  const m = s.match(/(\d+)\+?\s*(day|jour)/);
+  if (m) {
+    d.setDate(d.getDate() - parseInt(m[1], 10));
+    return d.toISOString().slice(0, 10);
+  }
+  return toIsoDate(postedOn);
+}
+
+interface WorkdayPosting {
+  title?: string;
+  externalPath?: string;
+  locationsText?: string;
+  postedOn?: string;
+  bulletFields?: string[];
+}
+
+export function workdayPublicUrl(t: WorkdayTarget, externalPath: string): string {
+  const prefix = t.locale ? `/${t.locale}/${t.site}` : `/${t.site}`;
+  return `https://${t.host}${prefix}${externalPath}`;
+}
+
+export async function fetchWorkday(url: string, maxItems = WORKDAY_MAX): Promise<ListingItem[]> {
+  const t = parseWorkdayUrl(url);
+  const api = `https://${t.host}/wday/cxs/${t.tenant}/${t.site}/jobs`;
+  const items: ListingItem[] = [];
+  let total = Infinity;
+  for (let offset = 0; offset < Math.min(total, maxItems); offset += WORKDAY_PAGE) {
+    const { text } = await fetchText(api, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ appliedFacets: {}, limit: WORKDAY_PAGE, offset, searchText: t.searchText }),
+    });
+    const data = JSON.parse(text) as { total?: number; jobPostings?: WorkdayPosting[] };
+    total = typeof data.total === 'number' ? data.total : 0;
+    const page = data.jobPostings ?? [];
+    for (const p of page) {
+      if (!p.externalPath || !p.title) continue;
+      items.push({
+        url: normalizeUrl(workdayPublicUrl(t, p.externalPath)),
+        title: p.title.trim(),
+        company: '',
+        location: (p.locationsText ?? '').trim(),
+        posted_at: postedOnToIso(p.postedOn),
+        snippet: clip([p.locationsText, p.postedOn, ...(p.bulletFields ?? [])].filter(Boolean).join(' · '), 400),
+      });
+    }
+    if (page.length < WORKDAY_PAGE) break;
+  }
+  return items;
+}
+
+/** Full posting text from the public job URL (https://<host>/[<locale>/]<site>/job/...). */
+export async function fetchWorkdayDetail(url: string): Promise<string> {
+  const t = parseWorkdayUrl(url);
+  const u = new URL(url);
+  const segs = u.pathname.split('/').filter(Boolean);
+  if (t.locale) segs.shift();
+  segs.shift(); // site
+  const externalPath = '/' + segs.join('/');
+  const api = `https://${t.host}/wday/cxs/${t.tenant}/${t.site}${externalPath}`;
+  const { text } = await fetchText(api, { headers: { Accept: 'application/json' } });
+  const data = JSON.parse(text) as { jobPostingInfo?: { title?: string; location?: string; postedOn?: string; timeType?: string; jobDescription?: string; externalUrl?: string; startDate?: string } };
+  const info = data.jobPostingInfo;
+  if (!info) throw new Error('Réponse Workday sans jobPostingInfo');
+  const head = [info.title, info.location ? `Lieu : ${info.location}` : '', info.timeType ? `Temps de travail : ${info.timeType}` : '', info.postedOn ? `Publiée : ${info.postedOn}` : ''].filter(Boolean).join('\n');
+  return `${head}\n\n${htmlToText(info.jobDescription ?? '')}`.trim().slice(0, 25_000);
+}
+
+// ---------------------------------------------------------------------------------------------- dispatch (non-Electron kinds)
+
+export async function fetchListingPlain(kind: 'rss' | 'workday', url: string): Promise<ListingItem[]> {
+  return kind === 'rss' ? fetchRss(url) : fetchWorkday(url);
+}
+
+export async function fetchDetailPlain(kind: 'rss' | 'workday', url: string): Promise<string> {
+  return kind === 'rss' ? fetchRssDetail(url) : fetchWorkdayDetail(url);
+}
