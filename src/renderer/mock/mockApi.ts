@@ -1,4 +1,4 @@
-import type { AppState, ApplyDeskApi, Job, MailState, ProfileSource, ProgressEvent, Settings, WatchState } from '@shared/types';
+import type { AppState, ApplyDeskApi, Job, MailState, ProfileSource, ProgressEvent, Settings, WatchFinding, WatchSite, WatchState } from '@shared/types';
 import { SAMPLE_EVALUATION, SAMPLE_GENERATION, SAMPLE_INTERVIEW, sampleJob } from './fixture';
 
 /** Browser-only stand-in for the Electron bridge, used to design the UI outside Electron. */
@@ -29,10 +29,23 @@ export function createMockApi(): ApplyDeskApi {
       { id: 'doc1', kind: 'document', label: 'CV.pdf', path: '/Users/exemple/Documents/CV.pdf', text_path: '/profile/cv.md', chars: 6200, imported_at: new Date().toISOString(), enabled: true },
     ],
   };
+  const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
+  const site = (id: string, name: string, kind: WatchSite['kind']): WatchSite => ({ id, name, url: `https://exemple.test/${id}`, kind, enabled: true, last_checked_at: day(0), last_error: null, last_count: 4, notes: '' });
+  const finding = (id: string, site_id: string, title: string, company: string, extra: Partial<WatchFinding> = {}): WatchFinding => ({
+    id, site_id, url: `https://exemple.test/${site_id}/${id}`, title, company, location: 'Ville A', posted_at: day(-2), first_seen_at: day(-1), snippet: 'Offre fictive pour la maquette.',
+    decision: 'match', decision_reason: 'Correspond à la recherche', fit: 70, match_basis: 'les_deux', status: 'new', job_id: null, score: null, error: null, ...extra,
+  });
   const watch: WatchState = {
-    sites: [],
+    sites: [site('site-a', 'Site A', 'rss'), site('site-b', 'Site B', 'generic'), site('site-c', 'Portail public C', 'generic')],
     criteria: { description: '', keywords_include: [], keywords_exclude: [], locations: [], min_score: 65, auto_evaluate: false, auto_generate: false, generate_lang: 'auto', with_email: false, schedule_mode: 'times', schedule_hours: [8, 10, 12, 14, 16, 18, 20], interval_hours: 6, max_auto_per_day: 5, reminder_days: [7, 2] },
-    findings: [],
+    findings: [
+      finding('f1', 'site-a', 'Consultant(e) automatisation', 'Exemple Conseil', { fit: 82 }),
+      finding('f2', 'site-a', 'Chef de projet data', 'Fabrikam', { fit: 64, status: 'evaluated', score: 71, job_id: 'sample' }),
+      finding('f3', 'site-b', 'Analyste fonctionnel', 'Contoso', { decision: 'no_match', fit: 35, decision_reason: 'Hors cible' }),
+      finding('f4', 'site-c', 'Concours administrateur (AD 5)', 'Institution C', { kind: 'concours', deadline: day(5).slice(0, 10), grade: 'AD 5', fit: 68 }),
+      finding('f5', 'site-c', 'Chargé(e) de mission numérique', 'Administration C', { kind: 'offre', deadline: day(20).slice(0, 10), decision: 'unknown', fit: null }),
+      finding('f6', 'site-b', 'Product Owner', 'Litware', { status: 'ignored', fit: 55, score: 48 }),
+    ],
     last_run_at: new Date().toISOString(),
     running: false,
     auto_today: { date: new Date().toISOString().slice(0, 10), count: 1 },
@@ -250,8 +263,9 @@ export function createMockApi(): ApplyDeskApi {
     async watchCreateJob(findingId) {
       const f = watch.findings.find((x) => x.id === findingId)!;
       const job = await this.createJob({ posting: `${f.title}\n\n${f.snippet}`, source_url: f.url, title: f.title, company: f.company });
-      f.job_id = job.id;
-      f.status = 'queued';
+      await new Promise((r) => setTimeout(r, 600));
+      watch.findings = watch.findings.map((x) => (x.id === findingId ? { ...x, job_id: job.id } : x));
+      watchListeners.forEach((l) => l({ ...watch }));
       return job;
     },
     async watchOpenSite() {},
