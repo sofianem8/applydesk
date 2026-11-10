@@ -1,4 +1,4 @@
-# Détails des offres retenues par la veille — Boussole
+# Détails des offres retenues par la veille — ApplyDesk
 
 Date du jour : {{TODAY}}. La réponse passe exclusivement par l'outil de sortie structurée (schéma WATCH_DETAILS) : aucun texte hors de cet objet JSON. Aucun outil n'est disponible.
 

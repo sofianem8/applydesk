@@ -266,7 +266,7 @@ export function FindingsCard({ findings, sites, onCreateJob, onOpenJob, onSetSta
                 <td>
                   <div className="row wrap" style={{ justifyContent: 'flex-end' }}>
                     {f.job_id ? (
-                      <button className="btn sm" onClick={() => onOpenJob(f.job_id!)} title="Ouvrir l’annonce créée dans Boussole">
+                      <button className="btn sm" onClick={() => onOpenJob(f.job_id!)} title="Ouvrir l’annonce créée dans ApplyDesk">
                         <ExternalLink size={12} /> Annonce
                       </button>
                     ) : (

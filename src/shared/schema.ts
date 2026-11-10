@@ -357,6 +357,37 @@ export const WATCH_TRIAGE_SCHEMA = {
   },
 } as const;
 
+// Output contract of the mailbox watch: one verdict per candidate message.
+export const MAIL_TRIAGE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['items'],
+  properties: {
+    items: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'related', 'job_id', 'kind', 'new_status', 'confidence', 'summary', 'interview_at', 'action_needed', 'company', 'title', 'reason'],
+        properties: {
+          id: str,
+          related: { type: 'boolean' },
+          job_id: str,        // id from <applications> or ''
+          kind: { type: 'string', enum: ['accuse_reception', 'refus', 'entretien', 'demande_info', 'offre', 'autre'] },
+          new_status: { type: 'string', enum: ['', 'envoye', 'entretien', 'offre', 'refus'] },
+          confidence: { type: 'integer', minimum: 0, maximum: 100 },
+          summary: str,
+          interview_at: str,  // YYYY-MM-DDTHH:MM, YYYY-MM-DD or ''
+          action_needed: str,
+          company: str,
+          title: str,
+          reason: str,
+        },
+      },
+    },
+  },
+} as const;
+
 // Output contract of the details pass of the watch: what a matched posting / competition is about, read on its page.
 export const WATCH_DETAILS_SCHEMA = {
   type: 'object',

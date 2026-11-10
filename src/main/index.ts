@@ -5,6 +5,7 @@ import type { Job, ProfileInfo, ProfileSyncResult, Settings, WatchCriteria, Watc
 import { askProfileQuestions, composeProfile, importProfileDocument, saveQuestionnaire } from './profile';
 import { localDay, precisionLine, syncPrecisionSection } from './precisions';
 import { createJobFromFinding, runWatch, startWatchScheduler } from './watch';
+import { startMailWatch } from './mail';
 import { checkEnv, resetShellEnv } from './env';
 import { cancelJob, evaluateJob, generateDocuments, prepareInterview } from './pipelines';
 import { getJob, getSettings, getWatch, loadState, newId, removeJob, setSettings, setWatch, upsertJob } from './store';
@@ -18,7 +19,7 @@ function createWindow(): void {
     height: 840,
     minWidth: 980,
     minHeight: 640,
-    title: 'Boussole',
+    title: 'ApplyDesk',
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 16, y: 18 },
     vibrancy: 'sidebar',
@@ -34,8 +35,8 @@ function createWindow(): void {
     },
   });
   win.once('ready-to-show', () => win?.show());
-  // Developer hook: BOUSSOLE_CAPTURE=/path/out.png captures the window after load, then quits.
-  const capture = process.env.BOUSSOLE_CAPTURE;
+  // Developer hook: APPLYDESK_CAPTURE=/path/out.png captures the window after load, then quits.
+  const capture = process.env.APPLYDESK_CAPTURE;
   if (capture) {
     win.webContents.once('did-finish-load', () => {
       setTimeout(async () => {
@@ -48,7 +49,7 @@ function createWindow(): void {
       }, 2500);
     });
   }
-  const devUrl = process.env.BOUSSOLE_DEV_URL;
+  const devUrl = process.env.APPLYDESK_DEV_URL;
   if (devUrl) void win.loadURL(devUrl);
   else void win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -65,15 +66,15 @@ function buildMenu(): void {
     {
       label: app.name,
       submenu: [
-        { role: 'about', label: 'À propos de Boussole' },
+        { role: 'about', label: 'À propos de ApplyDesk' },
         { type: 'separator' },
         { label: 'Réglages…', accelerator: 'Cmd+,', click: () => win?.webContents.send('menu', 'settings') },
         { type: 'separator' },
-        { role: 'hide', label: 'Masquer Boussole' },
+        { role: 'hide', label: 'Masquer ApplyDesk' },
         { role: 'hideOthers', label: 'Masquer les autres' },
         { role: 'unhide', label: 'Tout afficher' },
         { type: 'separator' },
-        { role: 'quit', label: 'Quitter Boussole' },
+        { role: 'quit', label: 'Quitter ApplyDesk' },
       ],
     },
     {
@@ -179,7 +180,7 @@ function registerIpc(): void {
     const s = getSettings();
     const job = getJob(jobId);
     if (!fs.existsSync(s.profile_path)) {
-      throw new Error(`Fiche Obsidian introuvable (${s.profile_path}). Les précisions restent enregistrées dans Boussole.`);
+      throw new Error(`Fiche Obsidian introuvable (${s.profile_path}). Les précisions restent enregistrées dans ApplyDesk.`);
     }
     const ev = job.evaluations[0]?.evaluation.meta;
     const label = `${ev?.company || job.company || 'annonce'} — ${ev?.title || job.title || ''}`.trim();
@@ -281,13 +282,39 @@ function registerIpc(): void {
   });
 }
 
-app.setName('Boussole');
+/**
+ * The app was called « Boussole » before: its data lived in ~/Library/Application Support/Boussole. On the first launch under
+ * the new name, that folder is copied (never moved: the old one stays as a backup) and the absolute paths stored in store.json
+ * that point inside it are rewritten. The watch window's cookies follow (partition folder renamed in the copy).
+ */
+function migrateLegacyData(): void {
+  try {
+    const target = app.getPath('userData');
+    const legacy = path.join(app.getPath('appData'), 'Boussole');
+    if (fs.existsSync(path.join(target, 'store.json')) || !fs.existsSync(path.join(legacy, 'store.json'))) return;
+    fs.mkdirSync(target, { recursive: true });
+    fs.cpSync(legacy, target, { recursive: true, force: false, errorOnExist: false });
+    const oldPart = path.join(target, 'Partitions', 'boussole-watch');
+    const newPart = path.join(target, 'Partitions', 'applydesk-watch');
+    if (fs.existsSync(oldPart) && !fs.existsSync(newPart)) fs.renameSync(oldPart, newPart);
+    const storeFile = path.join(target, 'store.json');
+    const raw = fs.readFileSync(storeFile, 'utf8');
+    const esc = (p: string) => JSON.stringify(p).slice(1, -1);
+    fs.writeFileSync(storeFile, raw.split(esc(legacy + path.sep)).join(esc(target + path.sep)), 'utf8');
+  } catch (e) {
+    console.error('Migration des données de Boussole impossible :', e);
+  }
+}
+
+app.setName('ApplyDesk');
+migrateLegacyData();
 app.whenReady().then(() => {
   nativeTheme.themeSource = 'system';
   buildMenu();
   registerIpc();
   createWindow();
   startWatchScheduler(() => win);
+  startMailWatch(() => win);
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });

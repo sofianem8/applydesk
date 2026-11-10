@@ -48,7 +48,7 @@ export function evaluationMarkdown(job: Job, run: EvaluationRun): string {
   const m = ev.meta;
   const lines: string[] = [];
   lines.push('---');
-  lines.push('tags: [recherche-emploi, evaluation-poste, boussole]');
+  lines.push('tags: [recherche-emploi, evaluation-poste, applydesk]');
   lines.push(`entreprise: "${esc(m.company).replace(/"/g, '\\"')}"`);
   lines.push(`poste: "${esc(m.title).replace(/"/g, '\\"')}"`);
   lines.push(`date_evaluation: ${run.created_at.slice(0, 10)}`);
@@ -64,7 +64,7 @@ export function evaluationMarkdown(job: Job, run: EvaluationRun): string {
   lines.push(`> **Score ${d.overall}/100 · Chance d’entretien ~${Math.round(ev.score.interview_chance)} % · ${recoLabel[ev.pitch.recommendation]}**`);
   lines.push(`> ${esc(ev.score.verdict_line)}`);
   lines.push('>');
-  lines.push(`> Générée par Boussole le ${fmtDate(run.created_at)} (modèle ${run.model}) à partir de la fiche profil du ${fmtDate(run.profile_mtime)}. Fiche source → [[Profil]]`);
+  lines.push(`> Générée par ApplyDesk le ${fmtDate(run.created_at)} (modèle ${run.model}) à partir de la fiche profil du ${fmtDate(run.profile_mtime)}. Fiche source → [[Profil]]`);
   lines.push('');
   lines.push('## Le poste');
   lines.push('');
@@ -222,13 +222,13 @@ export function writeTrackingNote(settings: Settings, jobs: Job[]): string | nul
   const file = path.join(dir, '🎯 Suivi des Candidatures.md');
   const lines: string[] = [];
   lines.push('---');
-  lines.push('tags: [recherche-emploi, suivi, boussole]');
+  lines.push('tags: [recherche-emploi, suivi, applydesk]');
   lines.push(`dernière_mise_à_jour: ${new Date().toISOString().slice(0, 10)}`);
   lines.push('---');
   lines.push('');
   lines.push('# 🎯 Suivi des Candidatures');
   lines.push('');
-  lines.push('> [!info] Note générée par l’application Boussole à chaque modification. Les statuts se changent dans l’application ; une modification manuelle ici sera écrasée.');
+  lines.push('> [!info] Note générée par l’application ApplyDesk à chaque modification. Les statuts se changent dans l’application ; une modification manuelle ici sera écrasée.');
   lines.push('');
   lines.push('| Date | Entreprise | Poste | Score | Entretien | Statut | Évaluation | Dossier |');
   lines.push('|---|---|---|---:|---:|---|---|---|');
@@ -261,7 +261,7 @@ export function interviewMarkdown(job: Job, run: InterviewRun): string {
   const title = job.evaluations[0]?.evaluation.meta.title || job.title;
   const L: string[] = [];
   L.push('---');
-  L.push('tags: [recherche-emploi, entretien, boussole]');
+  L.push('tags: [recherche-emploi, entretien, applydesk]');
   L.push(`entreprise: "${esc(company).replace(/"/g, '\\"')}"`);
   L.push(`poste: "${esc(title).replace(/"/g, '\\"')}"`);
   L.push(`date_preparation: ${run.created_at.slice(0, 10)}`);

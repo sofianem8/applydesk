@@ -221,7 +221,7 @@ export function ProfileSetup({ settings, selectedJobId, onSettingsChanged, onClo
     >
       {!hasAnySource && obsidian && (
         <Callout kind="info">
-          <strong>Aucune source de profil pour l’instant.</strong> Boussole a besoin de faits vrais sur toi pour évaluer une annonce et écrire un dossier. Trois façons, cumulables : (1) lier ta fiche profil Obsidian dans les réglages (facultatif), (2) importer ton CV ou n’importe quel document (.docx, .pdf, .txt, .md, .rtf), (3) répondre aux questions ci-dessous. Tout est relu à chaque évaluation.
+          <strong>Aucune source de profil pour l’instant.</strong> ApplyDesk a besoin de faits vrais sur toi pour évaluer une annonce et écrire un dossier. Trois façons, cumulables : (1) lier ta fiche profil Obsidian dans les réglages (facultatif), (2) importer ton CV ou n’importe quel document (.docx, .pdf, .txt, .md, .rtf), (3) répondre aux questions ci-dessous. Tout est relu à chaque évaluation.
         </Callout>
       )}
 

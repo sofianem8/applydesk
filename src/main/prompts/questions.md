@@ -1,4 +1,4 @@
-# Questions de profil — Boussole
+# Questions de profil — ApplyDesk
 
 Date du jour : {{TODAY}}. La réponse passe exclusivement par l'outil de sortie structurée fourni par l'application (schéma QUESTIONS) : aucun texte ni Markdown hors de cet objet JSON. Aucun outil n'est disponible : tout le contexte utile est ci-dessous.
 

@@ -1,11 +1,11 @@
 {
-  "name": "boussole",
-  "productName": "Boussole",
+  "name": "applydesk",
+  "productName": "ApplyDesk",
   "version": "0.1.0",
   "description": "Évalue une offre d'emploi par rapport à la fiche profil Obsidian et génère CV + lettre optimisés ATS.",
   "main": "dist/main/index.js",
   "private": true,
-  "author": "Boussole",
+  "author": "ApplyDesk",
   "license": "UNLICENSED",
   "scripts": {
     "build:main": "esbuild src/main/index.ts src/main/preload.ts --bundle --platform=node --format=cjs --external:electron --outdir=dist/main --target=node22 --sourcemap",
@@ -38,8 +38,8 @@
     "remark-gfm": "^4.0.1"
   },
   "build": {
-    "appId": "app.boussole.desktop",
-    "productName": "Boussole",
+    "appId": "app.applydesk.desktop",
+    "productName": "ApplyDesk",
     "directories": {
       "output": "release"
     },

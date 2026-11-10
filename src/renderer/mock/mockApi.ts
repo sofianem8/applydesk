@@ -1,8 +1,8 @@
-import type { AppState, BoussoleApi, Job, ProfileSource, ProgressEvent, Settings, WatchState } from '@shared/types';
+import type { AppState, ApplyDeskApi, Job, MailState, ProfileSource, ProgressEvent, Settings, WatchState } from '@shared/types';
 import { SAMPLE_EVALUATION, SAMPLE_GENERATION, SAMPLE_INTERVIEW, sampleJob } from './fixture';
 
 /** Browser-only stand-in for the Electron bridge, used to design the UI outside Electron. */
-export function createMockApi(): BoussoleApi {
+export function createMockApi(): ApplyDeskApi {
   const listeners = new Set<(e: ProgressEvent) => void>();
   const settings: Settings = {
     vault_path: '/Users/exemple/Documents/Obsidian',
@@ -40,6 +40,13 @@ export function createMockApi(): BoussoleApi {
   };
   const watchListeners = new Set<(s: WatchState) => void>();
   const jobs: Job[] = [sampleJob(), ...demoJobs()];
+  const mail: MailState = demoMail(jobs);
+  const mailListeners = new Set<(s: MailState) => void>();
+  const pushMail = () => {
+    const copy = { ...mail, accounts: [...mail.accounts], matches: [...mail.matches] };
+    mailListeners.forEach((l) => l(copy));
+    return copy;
+  };
   const emit = (e: ProgressEvent) => listeners.forEach((l) => l(e));
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   const find = (id: string) => {
@@ -50,7 +57,7 @@ export function createMockApi(): BoussoleApi {
 
   return {
     async getState(): Promise<AppState> {
-      return { settings, jobs, watch };
+      return { settings, jobs, watch, mail };
     },
     async saveSettings(s) {
       Object.assign(settings, s);
@@ -166,6 +173,54 @@ export function createMockApi(): BoussoleApi {
       settings.profile_sources = [...settings.profile_sources.filter((s) => s.kind !== 'questionnaire'), src];
       return src;
     },
+    async mailSaveSettings(patch) {
+      Object.assign(mail, patch);
+      return pushMail();
+    },
+    async mailConnect() {
+      await sleep(800);
+      const a = { id: 'acc' + (mail.accounts.length + 1), address: `candidat.${mail.accounts.length + 1}@outlook.com`, name: 'Candidat Exemple', enabled: true, connected_at: new Date().toISOString(), last_checked_at: null, last_error: null, last_count: 0, watermarks: {}, seen_ids: [] };
+      mail.accounts.push(a);
+      pushMail();
+      return a;
+    },
+    async mailDisconnect(id) {
+      mail.accounts = mail.accounts.filter((a) => a.id !== id);
+      return pushMail();
+    },
+    async mailToggleAccount(id, enabled) {
+      mail.accounts = mail.accounts.map((a) => (a.id === id ? { ...a, enabled } : a));
+      return pushMail();
+    },
+    async mailRunNow() {
+      mail.running = true;
+      pushMail();
+      await sleep(1200);
+      mail.running = false;
+      mail.last_run_at = new Date().toISOString();
+      mail.log = ['Vérification simulée : 2 boîtes, 84 messages lus, 1 retenu, 0 réponse.', ...mail.log];
+      pushMail();
+      return { accounts: mail.accounts.length, scanned: 84, candidates: 1, related: 0, applied: 0, pending: 0, errors: [] };
+    },
+    async mailApply(matchId, jobId, status) {
+      const j = find(jobId);
+      mail.matches = mail.matches.map((m) => (m.id === matchId ? { ...m, job_id: jobId, previous_status: j.status, proposed_status: status, state: 'applied', applied_at: new Date().toISOString() } : m));
+      j.status = status;
+      return pushMail();
+    },
+    async mailDismiss(matchId) {
+      mail.matches = mail.matches.map((m) => (m.id === matchId ? { ...m, state: 'dismissed' } : m));
+      return pushMail();
+    },
+    async mailUndo(matchId) {
+      mail.matches = mail.matches.map((m) => (m.id === matchId ? { ...m, state: 'pending', applied_at: null } : m));
+      return pushMail();
+    },
+    async mailOpen() {},
+    onMail(cb) {
+      mailListeners.add(cb);
+      return () => mailListeners.delete(cb);
+    },
     async watchSaveSites(sites) {
       watch.sites = sites;
       return { ...watch };
@@ -265,4 +320,32 @@ function demoJobs(): Job[] {
       status_history: [{ status: 'nouveau' as const, at: day(created) }, ...steps.map(([s, d]) => ({ status: s, at: day(d) }))],
     };
   });
+}
+
+function demoMail(jobs: Job[]): MailState {
+  const now = Date.now();
+  const iso = (h: number) => new Date(now - h * 3600_000).toISOString();
+  const base = { account_id: 'acc1', account_address: 'candidat.1@outlook.com', web_link: '', attachments: [], previous_status: null, applied_at: null, interview_at: null, action_needed: '', company: '', title: '' };
+  return {
+    client_id: '00000000-0000-0000-0000-000000000000',
+    tenant: 'consumers',
+    enabled: true,
+    interval_minutes: 30,
+    lookback_days: 60,
+    auto_apply: true,
+    min_confidence: 80,
+    read_pdf: true,
+    accounts: [
+      { id: 'acc1', address: 'candidat.1@outlook.com', name: 'Candidat Exemple', enabled: true, connected_at: iso(72), last_checked_at: iso(0.3), last_error: null, last_count: 41, watermarks: {}, seen_ids: [] },
+      { id: 'acc2', address: 'candidat.2@live.fr', name: 'Candidat Exemple', enabled: true, connected_at: iso(70), last_checked_at: iso(0.3), last_error: null, last_count: 12, watermarks: {}, seen_ids: [] },
+    ],
+    matches: [
+      { ...base, id: 'mm1', message_id: 'x1', folder: 'inbox', from_address: 'noreply@myworkday.com', from_name: 'Exemple Conseil Recrutement', subject: 'Invitation à un entretien — Consultant Data', received_at: iso(3), preview: 'Bonjour, suite à votre candidature nous souhaitons vous rencontrer…', job_id: jobs[0]?.id ?? null, company: 'Exemple Conseil', title: 'Consultant Senior Data', kind: 'entretien', confidence: 93, summary: 'Invitation à un entretien en visio avec la responsable data, deux créneaux proposés la semaine prochaine.', interview_at: new Date(now + 5 * 86400_000).toISOString().slice(0, 16), action_needed: 'Confirmer un des deux créneaux proposés.', proposed_status: 'entretien', previous_status: 'envoye', state: 'applied', reason: 'Employeur et poste explicites.', created_at: iso(2.9), applied_at: iso(2.9) },
+      { ...base, id: 'mm2', message_id: 'x2', folder: 'junkemail', account_id: 'acc2', account_address: 'candidat.2@live.fr', from_address: 'recrutement@administration.example', from_name: 'Service du recrutement', subject: 'Votre candidature', received_at: iso(26), preview: 'Veuillez trouver ci-joint notre réponse.', attachments: [{ name: 'Reponse-candidature.pdf', path: null, text_chars: 1840 }], job_id: null, company: 'Administration Exemple', title: 'Analyste', kind: 'refus', confidence: 76, summary: 'Courrier joint : la candidature au poste d’analyste n’est pas retenue.', proposed_status: 'refus', state: 'pending', reason: 'Candidature non identifiée : choisis-la.', created_at: iso(25) },
+      { ...base, id: 'mm3', message_id: 'x3', folder: 'inbox', from_address: 'careers@exemple-finance.example', from_name: 'Exemple Finance Careers', subject: 'Application received', received_at: iso(50), preview: 'Thank you for your application…', job_id: jobs[1]?.id ?? null, company: 'Exemple Finance', title: 'Business Analyst', kind: 'accuse_reception', confidence: 95, summary: 'Accusé de réception automatique de la candidature.', proposed_status: 'envoye', state: 'info', reason: 'Le statut était déjà « Envoyée ».', created_at: iso(49) },
+    ],
+    last_run_at: iso(0.3),
+    running: false,
+    log: ['10/11 09:30 · 2 boîte(s), 53 message(s) lus, 3 retenu(s) par le filtre, 3 réponse(s) de recruteur, 1 statut(s) mis à jour, 1 à confirmer.'],
+  };
 }

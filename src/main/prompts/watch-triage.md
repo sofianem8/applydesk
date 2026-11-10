@@ -1,4 +1,4 @@
-# Tri des offres trouvées par la veille — Boussole
+# Tri des offres trouvées par la veille — ApplyDesk
 
 Date du jour : {{TODAY}}. La réponse passe exclusivement par l'outil de sortie structurée (schéma WATCH_TRIAGE) : aucun texte hors de cet objet JSON. Aucun outil n'est disponible : tout le contexte utile est ci-dessous.
 

@@ -1,21 +1,23 @@
 /**
  * Mirror of the precisions the user gives on an offer into the Obsidian profile sheet.
  *
- * Each precision flagged `to_profile` becomes one line in the section « Précisions apportées via Boussole », tagged with an
- * HTML comment `<!-- boussole:<jobId>/<answerId> -->`. The tag makes the sync idempotent: a line is rewritten when its answer
+ * Each precision flagged `to_profile` becomes one line in the section « Précisions apportées via ApplyDesk », tagged with an
+ * HTML comment `<!-- applydesk:<jobId>/<answerId> -->` (lines written before the rename carry `boussole:` and are still recognised). The tag makes the sync idempotent: a line is rewritten when its answer
  * changes, removed when the answer is unflagged, emptied or deleted, and never duplicated. Only lines carrying a tag of the
  * job being synced are touched; the rest of the sheet is left byte for byte as it is.
  *
  * Pure functions only (no Electron, no file access) so they can be tested in isolation. The file read/write lives in index.ts.
  */
 
-export const PRECISIONS_HEADER = '## 📝 Précisions apportées via Boussole';
+export const PRECISIONS_HEADER = '## 📝 Précisions apportées via ApplyDesk';
+/** Heading used before the app was renamed: found, then rewritten to the current one. */
+const LEGACY_HEADER = '## 📝 Précisions apportées via Boussole';
 export const PRECISIONS_NOTE =
-  '> [!note] Précisions données par le candidat en répondant aux points soulevés par Boussole (évaluation, dossier, entretien). ' +
-  'Les lignes marquées `boussole:` sont gérées par l’application : pour en changer une, modifie la réponse dans Boussole (la ligne est réécrite à l’enregistrement). ' +
+  '> [!note] Précisions données par le candidat en répondant aux points soulevés par ApplyDesk (évaluation, dossier, entretien). ' +
+  'Les lignes marquées `applydesk:` sont gérées par l’application : pour en changer une, modifie la réponse dans ApplyDesk (la ligne est réécrite à l’enregistrement). ' +
   'Les faits durables sont à intégrer dans les sections ci-dessus lors de la prochaine révision de la fiche.';
 const HISTORY_HEADING = '## 📝 Historique de la fiche';
-const TAG_RE = /<!-- boussole:([^\s/]+)\/(\S+) -->/;
+const TAG_RE = /<!-- (?:applydesk|boussole):([^\s/]+)\/(\S+) -->/;
 
 export interface SyncCounts {
   added: number;
@@ -40,9 +42,9 @@ function oneLine(s: string): string {
   return s.replace(/\s*\n\s*/g, ' ').trim();
 }
 
-/** The line written for one precision. `answerId` must not contain `/` or whitespace (Boussole ids never do). */
+/** The line written for one precision. `answerId` must not contain `/` or whitespace (app ids never do). */
 export function precisionLine(p: { jobId: string; answerId: string; date: string; label: string; question: string; answer: string }): string {
-  return `- ${p.date} · ${oneLine(p.label)} · **${oneLine(p.question)}** → ${oneLine(p.answer)} <!-- boussole:${p.jobId}/${p.answerId} -->`;
+  return `- ${p.date} · ${oneLine(p.label)} · **${oneLine(p.question)}** → ${oneLine(p.answer)} <!-- applydesk:${p.jobId}/${p.answerId} -->`;
 }
 
 /**
@@ -76,7 +78,7 @@ export function syncPrecisionSection(text: string, jobId: string, desired: Map<s
   const toAdd = [...desired.entries()].filter(([id]) => !seen.has(id)).map(([, line]) => line);
   counts.added = toAdd.length;
   if (toAdd.length) {
-    const hdr = out.findIndex((l) => l.trim() === PRECISIONS_HEADER);
+    const hdr = out.findIndex((l) => l.trim() === PRECISIONS_HEADER || l.trim() === LEGACY_HEADER);
     if (hdr >= 0) {
       // Insert after the last non-blank line of the section (it ends at the next level-2 heading or separator).
       let end = out.length;
@@ -103,5 +105,13 @@ export function syncPrecisionSection(text: string, jobId: string, desired: Map<s
   }
 
   const changed = counts.added + counts.updated + counts.removed > 0;
+  if (changed) {
+    // a sheet written before the rename: its heading and note take the current name
+    const legacy = out.findIndex((l) => l.trim() === LEGACY_HEADER);
+    if (legacy >= 0) {
+      out[legacy] = PRECISIONS_HEADER;
+      for (let i = legacy + 1; i < Math.min(out.length, legacy + 4); i++) if (out[i].startsWith('> [!note] Précisions données par le candidat')) out[i] = PRECISIONS_NOTE;
+    }
+  }
   return { text: changed ? out.join('\n') : text, ...counts };
 }

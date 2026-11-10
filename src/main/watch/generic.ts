@@ -5,7 +5,7 @@ import { BrowserWindow } from 'electron';
 import { normalizeUrl, type ListingItem } from './adapters';
 import { extractDeadline, extractReference, parseDateLoose } from './dedup';
 
-export const WATCH_PARTITION = 'persist:boussole-watch';
+export const WATCH_PARTITION = 'persist:applydesk-watch';
 export const CHALLENGE_MESSAGE = 'Vérification anti-robot : ouvre le site une fois via « Ouvrir dans l’app » puis relance';
 
 const TOTAL_TIMEOUT_MS = 15_000;
@@ -51,7 +51,7 @@ const DETAIL_SCRIPT = `(() => ({ title: document.title, url: location.href, text
 
 /** The default UA minus the Electron / app tokens, so the hidden and visible windows look like the same browser. */
 function browserUa(win: BrowserWindow): string {
-  return win.webContents.userAgent.replace(/\s?Electron\/\S+/i, '').replace(/\s?boussole\/\S+/i, '');
+  return win.webContents.userAgent.replace(/\s?Electron\/\S+/i, '').replace(/\s?applydesk\/\S+/i, '');
 }
 
 function sleep(ms: number): Promise<void> {
@@ -181,7 +181,7 @@ export function openSiteWindow(url: string, title: string): void {
   visible = new BrowserWindow({
     width: 1100,
     height: 800,
-    title: `${title} — Boussole`,
+    title: `${title} — ApplyDesk`,
     webPreferences: { partition: WATCH_PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
   visible.webContents.setUserAgent(browserUa(visible));

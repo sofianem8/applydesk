@@ -144,7 +144,7 @@ export function composeProfile(settings: Settings): ProfileComposite {
   if (blocks.length) {
     const preamble =
       blocks.length > 1
-        ? `> Profil composite assemblé par Boussole le ${frDateTime(new Date())} à partir de ${blocks.length} sources (${sources.map((s) => s.label).join(' ; ')}). Les faits de chaque source comptent ; en cas de contradiction, la réponse datée la plus récente prime.\n\n`
+        ? `> Profil composite assemblé par ApplyDesk le ${frDateTime(new Date())} à partir de ${blocks.length} sources (${sources.map((s) => s.label).join(' ; ')}). Les faits de chaque source comptent ; en cas de contradiction, la réponse datée la plus récente prime.\n\n`
         : '';
     text = preamble + blocks.join('\n\n---\n\n') + '\n';
   }
@@ -162,7 +162,7 @@ function extractScriptPath(): string {
 }
 
 /** Runs resources/scripts/extract_text.py with the user's python3 and returns the text printed on stdout. */
-function extractWithPython(filePath: string): Promise<string> {
+export function extractWithPython(filePath: string): Promise<string> {
   const env = getShellEnv();
   const python = which('python3', env);
   if (!python) {
@@ -348,7 +348,7 @@ export async function saveQuestionnaire(answers: Array<{ question: string; answe
   const now = new Date();
   let text = readOr(qPath, '') ?? '';
   if (!text.trim()) {
-    text = '# Questionnaire Boussole\n\n> Réponses données par le candidat dans l’application, datées. Chaque réponse est un fait sur le candidat ; en cas de contradiction entre deux réponses, la plus récente prime.\n';
+    text = '# Questionnaire ApplyDesk\n\n> Réponses données par le candidat dans l’application, datées. Chaque réponse est un fait sur le candidat ; en cas de contradiction entre deux réponses, la plus récente prime.\n';
   }
   text = text.replace(/\s*$/, '') + '\n\n' + questionnaireSection(kept, now);
   fs.writeFileSync(qPath, text, 'utf8');

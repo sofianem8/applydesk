@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Briefcase, Building2, Calendar, Compass, ExternalLink, FileText, Globe, Languages, MapPin, MessageSquarePlus, Mic, Sparkles, Wand2 } from 'lucide-react';
+import { Briefcase, BriefcaseBusiness, Building2, Calendar, ExternalLink, FileText, Globe, Languages, MapPin, MessageSquarePlus, Mic, Sparkles, Wand2 } from 'lucide-react';
 import type { Answer, AppState, GenerateOptions, Job, JobStatus, ProfileInfo, ProgressEvent, Settings, TaskKind, EnvCheck } from '@shared/types';
 import { JOB_STATUS_LABELS } from '@shared/types';
 import { api, isMock } from './api';
@@ -13,6 +13,7 @@ import { SettingsModal } from './components/Modals';
 import { ProfileSetup } from './components/ProfileSetup';
 import { WatchView } from './components/WatchView';
 import { DashboardView } from './components/DashboardView';
+import { MailView } from './components/MailView';
 import { formatDuration } from './components/ui';
 
 type Tab = 'annonce' | 'evaluation' | 'candidature' | 'entretien' | 'precisions';
@@ -33,7 +34,8 @@ export function App() {
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
-  const [view, setView] = useState<'jobs' | 'watch' | 'dashboard'>('jobs');
+  const [view, setView] = useState<'jobs' | 'watch' | 'dashboard' | 'mail'>('jobs');
+  const [mailPending, setMailPending] = useState(0);
   const [env, setEnv] = useState<EnvCheck | null>(null);
   const refreshEnv = useCallback(() => api.checkEnv().then(setEnv).catch(() => undefined), []);
   const [profile, setProfile] = useState<ProfileInfo | null>(null);
@@ -90,6 +92,24 @@ export function App() {
     () =>
       api.onWatch((w) => {
         if (w.findings.some((f) => f.job_id && !jobIdsRef.current.has(f.job_id))) void refresh();
+      }),
+    [refresh],
+  );
+
+  // Replies read in the mailbox change job statuses from main: refresh the list when one is applied, count those to confirm.
+  const appliedRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!state?.mail) return;
+    setMailPending(state.mail.matches.filter((m) => m.state === 'pending').length);
+    if (appliedRef.current === null) appliedRef.current = state.mail.matches.filter((m) => m.state === 'applied').length;
+  }, [state?.mail]);
+  useEffect(
+    () =>
+      api.onMail((m) => {
+        setMailPending(m.matches.filter((x) => x.state === 'pending').length);
+        const applied = m.matches.filter((x) => x.state === 'applied').length;
+        if (appliedRef.current !== null && applied !== appliedRef.current) void refresh();
+        appliedRef.current = applied;
       }),
     [refresh],
   );
@@ -227,9 +247,11 @@ export function App() {
 
   return (
     <div className="app">
-      <Sidebar jobs={state?.jobs ?? []} selectedId={view === 'jobs' ? selectedId : null} onSelect={(id) => { setView('jobs'); setSelectedId(id); }} onNew={() => { setView('jobs'); void newJob(); }} onSettings={() => setShowSettings(true)} onProfile={() => setShowProfile(true)} profile={profile} watchActive={view === 'watch'} onWatch={() => setView('watch')} dashboardActive={view === 'dashboard'} onDashboard={() => setView('dashboard')} />
+      <Sidebar jobs={state?.jobs ?? []} selectedId={view === 'jobs' ? selectedId : null} onSelect={(id) => { setView('jobs'); setSelectedId(id); }} onNew={() => { setView('jobs'); void newJob(); }} onSettings={() => setShowSettings(true)} onProfile={() => setShowProfile(true)} profile={profile} watchActive={view === 'watch'} onWatch={() => setView('watch')} dashboardActive={view === 'dashboard'} onDashboard={() => setView('dashboard')} mailActive={view === 'mail'} onMail={() => setView('mail')} mailPending={mailPending} />
       {view === 'dashboard' && state ? (
         <DashboardView jobs={state.jobs} watch={state.watch} onOpenJob={(id) => { setView('jobs'); setSelectedId(id); setTab('annonce'); }} />
+      ) : view === 'mail' && state ? (
+        <MailView initial={state.mail} jobs={state.jobs} onOpenJob={(id) => { setView('jobs'); setSelectedId(id); setTab('annonce'); }} onJobsChanged={() => void refresh()} />
       ) : view === 'watch' && state ? (
         <WatchView initial={state.watch} jobs={state.jobs} onOpenJob={(id) => { setView('jobs'); setSelectedId(id); setTab('evaluation'); }} onJobsChanged={() => void refresh()} />
       ) : (
@@ -287,10 +309,10 @@ export function App() {
             <div className="empty">
               <div className="inner">
                 <div className="compass">
-                  <Compass size={36} />
+                  <BriefcaseBusiness size={36} />
                 </div>
                 <h2>Évalue une offre, puis candidate</h2>
-                <p>Colle une annonce : Boussole la compare à ta fiche profil Obsidian, chiffre le package probable, la met face à ton poste actuel, puis génère un CV et une lettre optimisés ATS, en français ou en anglais.</p>
+                <p>Colle une annonce : ApplyDesk la compare à ta fiche profil Obsidian, chiffre le package probable, la met face à ton poste actuel, puis génère un CV et une lettre optimisés ATS, en français ou en anglais.</p>
                 <button className="btn primary lg" style={{ marginTop: 18 }} onClick={() => void newJob()}>
                   <Sparkles size={16} /> Nouvelle annonce
                 </button>

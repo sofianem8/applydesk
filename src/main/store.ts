@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { app } from 'electron';
-import type { AppState, Job, Settings, WatchFinding, WatchState } from '@shared/types';
+import type { AppState, Job, MailState, Settings, WatchFinding, WatchState } from '@shared/types';
 
 const HOME = os.homedir();
 const VAULT = path.join(HOME, 'Documents/Obsidian');
@@ -57,6 +57,22 @@ export const DEFAULT_WATCH: WatchState = {
   log: [],
 };
 
+export const DEFAULT_MAIL: MailState = {
+  client_id: '',
+  tenant: 'consumers',
+  enabled: true,
+  interval_minutes: 30,
+  lookback_days: 60,
+  auto_apply: true,
+  min_confidence: 80,
+  read_pdf: true,
+  accounts: [],
+  matches: [],
+  last_run_at: null,
+  running: false,
+  log: [],
+};
+
 let state: AppState | null = null;
 
 function storePath(): string {
@@ -86,11 +102,19 @@ export function loadState(): AppState {
         log: Array.isArray(w?.log) ? w!.log : [],
         running: false, // a check never survives a restart
       },
+      mail: {
+        ...DEFAULT_MAIL,
+        ...(parsed.mail ?? {}),
+        accounts: Array.isArray(parsed.mail?.accounts) ? parsed.mail!.accounts : [],
+        matches: Array.isArray(parsed.mail?.matches) ? parsed.mail!.matches : [],
+        log: Array.isArray(parsed.mail?.log) ? parsed.mail!.log : [],
+        running: false,
+      },
       settings: { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) },
       jobs: Array.isArray(parsed.jobs) ? (parsed.jobs as Job[]).map((j) => ({ ...j, reading_selected: Array.isArray(j.reading_selected) ? j.reading_selected : [], projects_selected: Array.isArray(j.projects_selected) ? j.projects_selected : [], interviews: Array.isArray(j.interviews) ? j.interviews : [], answers: Array.isArray(j.answers) ? j.answers : [], status_history: Array.isArray(j.status_history) ? j.status_history : inferHistory(j) })) : [],
     };
   } catch {
-    state = { settings: { ...DEFAULT_SETTINGS }, jobs: [], watch: JSON.parse(JSON.stringify(DEFAULT_WATCH)) as WatchState };
+    state = { settings: { ...DEFAULT_SETTINGS }, jobs: [], watch: JSON.parse(JSON.stringify(DEFAULT_WATCH)) as WatchState, mail: JSON.parse(JSON.stringify(DEFAULT_MAIL)) as MailState };
   }
   // findings linked by hand before this sync existed may still read « Nouvelle » although their job was evaluated
   for (const job of state.jobs) syncFindingsWithJob(state.watch, job);
@@ -149,6 +173,17 @@ export function setWatch(w: WatchState): WatchState {
   st.watch = w;
   saveState();
   return st.watch;
+}
+
+export function getMail(): MailState {
+  return loadState().mail;
+}
+
+export function setMail(m: MailState): MailState {
+  const st = loadState();
+  st.mail = m;
+  saveState();
+  return st.mail;
 }
 
 export function getJob(id: string): Job {

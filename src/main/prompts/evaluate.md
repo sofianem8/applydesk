@@ -1,4 +1,4 @@
-# Évaluation d'une offre d'emploi — Boussole
+# Évaluation d'une offre d'emploi — ApplyDesk
 
 Date du jour : {{TODAY}}.
 

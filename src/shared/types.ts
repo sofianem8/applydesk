@@ -343,7 +343,7 @@ export interface Job {
   answers: Answer[];
   /** Every status change, oldest first (used by the dashboard to know when an application was sent, an interview obtained…).
    *  `inferred` marks entries rebuilt from created_at / updated_at for jobs older than this history. */
-  status_history?: Array<{ status: JobStatus; at: string; inferred?: boolean }>;
+  status_history?: Array<{ status: JobStatus; at: string; inferred?: boolean; source?: 'mail'; mail_id?: string }>;
 }
 
 /** Where the facts about the candidate come from. The Obsidian sheet is one source among others; the app works without it. */
@@ -482,10 +482,101 @@ export interface WatchRunSummary {
   errors: string[];
 }
 
+/** Mailbox watch: replies from recruiters read in Outlook (Microsoft Graph, read-only) update the applications' status. */
+export type MailKind = 'accuse_reception' | 'refus' | 'entretien' | 'demande_info' | 'offre' | 'autre';
+
+export const MAIL_KIND_LABELS: Record<MailKind, string> = {
+  accuse_reception: 'Accusé de réception',
+  refus: 'Refus',
+  entretien: 'Invitation à un entretien',
+  demande_info: 'Demande d’information',
+  offre: 'Offre',
+  autre: 'Autre réponse',
+};
+
+export type MailFolder = 'inbox' | 'junkemail';
+
+export interface MailAccount {
+  id: string;                        // Microsoft account object id
+  address: string;
+  name: string;
+  enabled: boolean;
+  connected_at: string;
+  last_checked_at: string | null;
+  last_error: string | null;
+  last_count: number;                // messages read at the last check (both folders)
+  watermarks: Partial<Record<MailFolder, string>>;   // receivedDateTime of the newest message already read, per folder
+  seen_ids: string[];                // ids of the messages already examined (bounded), so the overlap window never re-sends one to Claude
+}
+
+export interface MailAttachment {
+  name: string;
+  path: string | null;               // saved copy (PDF of a related reply), openable from the app
+  text_chars: number;                // characters of text read from it (0 = not read)
+}
+
+export interface MailMatch {
+  id: string;
+  account_id: string;
+  account_address: string;
+  message_id: string;
+  folder: MailFolder;
+  from_address: string;
+  from_name: string;
+  subject: string;
+  received_at: string;
+  preview: string;
+  web_link: string;
+  attachments: MailAttachment[];
+  job_id: string | null;             // application it answers (null: Claude could not tell which one)
+  company: string;                   // as read in the mail
+  title: string;
+  kind: MailKind;
+  confidence: number;                // 0–100
+  summary: string;                   // one or two sentences: what the reply says
+  interview_at: string | null;       // proposed date/time of an interview, as written (ISO when precise)
+  action_needed: string;             // what the candidate must do ('' if nothing)
+  proposed_status: JobStatus | null; // status the reply implies, null when it changes nothing
+  previous_status: JobStatus | null; // status of the job before the update (applied matches)
+  state: 'applied' | 'pending' | 'info' | 'dismissed';  // applied = status changed; pending = to confirm; info = related, no change
+  reason: string;                    // why it was applied automatically or left to confirm
+  created_at: string;
+  applied_at: string | null;
+}
+
+export interface MailState {
+  client_id: string;                 // Application (client) ID of the user's own Microsoft Entra app registration
+  tenant: 'consumers' | 'common';    // consumers = personal accounts (outlook.com, live, hotmail); common = personal + work
+  enabled: boolean;                  // automatic checks
+  interval_minutes: number;
+  lookback_days: number;             // how far back the first check of an account reads
+  auto_apply: boolean;               // change the status without asking when the reply is clear
+  min_confidence: number;            // confidence needed for auto_apply
+  read_pdf: boolean;                 // read the PDF attachments of the replies that look related
+  accounts: MailAccount[];
+  matches: MailMatch[];
+  last_run_at: string | null;
+  running: boolean;
+  log: string[];
+}
+
+export interface MailRunSummary {
+  accounts: number;
+  scanned: number;                   // messages read
+  candidates: number;                // kept by the local filter and sent to Claude
+  related: number;
+  applied: number;
+  pending: number;
+  errors: string[];
+}
+
+export type MailSettingsPatch = Partial<Pick<MailState, 'client_id' | 'tenant' | 'enabled' | 'interval_minutes' | 'lookback_days' | 'auto_apply' | 'min_confidence' | 'read_pdf'>>;
+
 export interface AppState {
   settings: Settings;
   jobs: Job[];
   watch: WatchState;
+  mail: MailState;
 }
 
 /** Outcome of writing a job's precisions into the Obsidian sheet. */
@@ -521,9 +612,9 @@ export type ProgressEvent =
   | { type: 'done'; jobId: string; task: TaskKind }
   | { type: 'error'; jobId: string; task: TaskKind; message: string };
 
-export type TaskKind = 'evaluate' | 'generate' | 'interview' | 'questions' | 'watch';
+export type TaskKind = 'evaluate' | 'generate' | 'interview' | 'questions' | 'watch' | 'mail';
 
-export interface BoussoleApi {
+export interface ApplyDeskApi {
   getState(): Promise<AppState>;
   saveSettings(s: Settings): Promise<Settings>;
   createJob(input: { posting: string; source_url?: string; title?: string; company?: string }): Promise<Job>;
@@ -544,6 +635,17 @@ export interface BoussoleApi {
   watchCreateJob(findingId: string): Promise<Job>;                  // fetch the posting text and create a job (no evaluation)
   watchOpenSite(siteId: string): Promise<void>;                     // opens the site in an app window sharing the watcher's session (to pass a human check once)
   onWatch(cb: (state: WatchState) => void): () => void;
+  // mailbox (Outlook)
+  mailSaveSettings(patch: MailSettingsPatch): Promise<MailState>;
+  mailConnect(): Promise<MailAccount>;                              // opens the Microsoft sign-in page in the browser
+  mailDisconnect(accountId: string): Promise<MailState>;
+  mailToggleAccount(accountId: string, enabled: boolean): Promise<MailState>;
+  mailRunNow(): Promise<MailRunSummary>;
+  mailApply(matchId: string, jobId: string, status: JobStatus): Promise<MailState>;   // confirm a pending reply (job and status chosen by the user)
+  mailDismiss(matchId: string): Promise<MailState>;
+  mailUndo(matchId: string): Promise<MailState>;                    // puts back the status a reply changed automatically
+  mailOpen(matchId: string): Promise<void>;                         // opens the message in Outlook on the web
+  onMail(cb: (state: MailState) => void): () => void;
   deleteJob(id: string): Promise<void>;
   evaluate(id: string): Promise<Job>;
   generate(id: string, lang: 'fr' | 'en', options?: GenerateOptions): Promise<Job>;

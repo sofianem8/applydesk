@@ -89,7 +89,7 @@ function recentEnough(postedAt: string | null): boolean {
 
 function notify(body: string): void {
   try {
-    if (Notification.isSupported()) new Notification({ title: 'Boussole', body }).show();
+    if (Notification.isSupported()) new Notification({ title: 'ApplyDesk', body }).show();
   } catch {
     /* notifications are a convenience */
   }

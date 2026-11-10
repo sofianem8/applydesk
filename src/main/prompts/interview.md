@@ -1,4 +1,4 @@
-# Préparation d'entretien — Boussole
+# Préparation d'entretien — ApplyDesk
 
 Date du jour : {{TODAY}}. Langue de la préparation : **{{LANG}}** (`fr` : tout en français ; `en` : questions et réponses suggérées en anglais, car l'entretien se tiendra en anglais, le reste en français). La réponse passe exclusivement par l'outil de sortie structurée (schéma INTERVIEW) : aucun texte hors de cet objet JSON. Aucun outil n'est disponible : tout le contexte utile est ci-dessous.
 

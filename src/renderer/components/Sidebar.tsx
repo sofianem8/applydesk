@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Compass, LayoutDashboard, Plus, Radar, Search, Settings } from 'lucide-react';
+import { BriefcaseBusiness, LayoutDashboard, Mail, Plus, Radar, Search, Settings } from 'lucide-react';
 import type { Job, JobStatus, ProfileInfo } from '@shared/types';
 import { JOB_STATUS_LABELS } from '@shared/types';
 import { formatDate, scoreClass } from './ui';
@@ -18,6 +18,9 @@ export function Sidebar({
   onWatch,
   dashboardActive,
   onDashboard,
+  mailActive,
+  onMail,
+  mailPending,
 }: {
   jobs: Job[];
   selectedId: string | null;
@@ -30,6 +33,9 @@ export function Sidebar({
   onWatch: () => void;
   dashboardActive: boolean;
   onDashboard: () => void;
+  mailActive: boolean;
+  onMail: () => void;
+  mailPending: number;
 }) {
   const [q, setQ] = useState('');
   const groups = useMemo(() => {
@@ -44,8 +50,8 @@ export function Sidebar({
     <aside className="sidebar">
       <div className="sidebar-drag">
         <div className="brand">
-          <Compass size={15} />
-          Boussole
+          <BriefcaseBusiness size={15} />
+          ApplyDesk
         </div>
       </div>
       <div className="sidebar-actions">
@@ -65,6 +71,11 @@ export function Sidebar({
         <button className={`job-item ${watchActive ? 'active' : ''}`} onClick={onWatch} style={{ gridTemplateColumns: 'auto 1fr' }}>
           <Radar size={15} style={{ alignSelf: 'center' }} />
           <span className="ji-title">Veille des offres</span>
+        </button>
+        <button className={`job-item ${mailActive ? 'active' : ''}`} onClick={onMail} style={{ gridTemplateColumns: 'auto 1fr auto' }}>
+          <Mail size={15} style={{ alignSelf: 'center' }} />
+          <span className="ji-title">Courrier des recruteurs</span>
+          {mailPending > 0 ? <span className="score-pill mid" title="Réponses à confirmer">{mailPending}</span> : <span />}
         </button>
       </div>
       <div className="job-list">

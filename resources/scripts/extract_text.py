@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Boussole — extrait le texte d'un document de profil (CV, lettre, fiche) en Markdown léger.
+"""ApplyDesk — extrait le texte d'un document de profil (CV, lettre, fiche) en Markdown léger.
 
 Usage : python3 extract_text.py <fichier>
 Formats : .docx (python-docx), .pdf (pymupdf), .rtf (textutil, macOS), .txt / .md (lecture directe).

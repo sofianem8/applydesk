@@ -48,7 +48,7 @@ const clean = (s) => s.replace(/[\/\\:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim(
 const folder = opt('--folder', evaluation ? `${ym} ${clean(evaluation.meta.company)} — ${clean(evaluation.meta.title)}` : `${ym} Test — Poste`);
 const today = now.toISOString().slice(0, 10);
 
-const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'boussole-gen-'));
+const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'applydesk-gen-'));
 const jobFile = path.join(runDir, 'job.json');
 fs.writeFileSync(
   jobFile,

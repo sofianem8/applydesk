@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { BoussoleApi, ProgressEvent, WatchState } from '@shared/types';
+import type { ApplyDeskApi, MailState, ProgressEvent, WatchState } from '@shared/types';
 
-const api: BoussoleApi = {
+const api: ApplyDeskApi = {
   getState: () => ipcRenderer.invoke('state:get'),
   saveSettings: (s) => ipcRenderer.invoke('settings:save', s),
   createJob: (input) => ipcRenderer.invoke('job:create', input),
@@ -30,6 +30,20 @@ const api: BoussoleApi = {
     ipcRenderer.on('watch', handler);
     return () => ipcRenderer.removeListener('watch', handler);
   },
+  mailSaveSettings: (patch) => ipcRenderer.invoke('mail:settings', patch),
+  mailConnect: () => ipcRenderer.invoke('mail:connect'),
+  mailDisconnect: (accountId) => ipcRenderer.invoke('mail:disconnect', accountId),
+  mailToggleAccount: (accountId, enabled) => ipcRenderer.invoke('mail:toggle', accountId, enabled),
+  mailRunNow: () => ipcRenderer.invoke('mail:run'),
+  mailApply: (matchId, jobId, status) => ipcRenderer.invoke('mail:apply', matchId, jobId, status),
+  mailDismiss: (matchId) => ipcRenderer.invoke('mail:dismiss', matchId),
+  mailUndo: (matchId) => ipcRenderer.invoke('mail:undo', matchId),
+  mailOpen: (matchId) => ipcRenderer.invoke('mail:open', matchId),
+  onMail: (cb) => {
+    const handler = (_: unknown, s: MailState) => cb(s);
+    ipcRenderer.on('mail', handler);
+    return () => ipcRenderer.removeListener('mail', handler);
+  },
   checkEnv: () => ipcRenderer.invoke('env:check'),
   loginClaude: () => ipcRenderer.invoke('auth:login'),
   openPath: (p) => ipcRenderer.invoke('shell:open', p),
@@ -49,4 +63,4 @@ const api: BoussoleApi = {
   },
 };
 
-contextBridge.exposeInMainWorld('boussole', api);
+contextBridge.exposeInMainWorld('applydesk', api);
