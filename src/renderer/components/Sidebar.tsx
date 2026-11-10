@@ -61,7 +61,10 @@ export function Sidebar({
     const filtered = jobs.filter((j) => !needle || `${j.title} ${j.company} ${j.posting.slice(0, 400)}`.toLowerCase().includes(needle));
     const map = new Map<JobStatus, Job[]>();
     for (const j of filtered) map.set(j.status, [...(map.get(j.status) ?? []), j]);
-    return GROUP_ORDER.filter((s) => map.has(s)).map((s) => ({ status: s, items: map.get(s)! }));
+    // best compatibility score first; unscored postings last; ties: most recent first
+    const score = (j: Job) => j.evaluations[0]?.derived.overall ?? -1;
+    const byScore = (a: Job, b: Job) => score(b) - score(a) || b.created_at.localeCompare(a.created_at);
+    return GROUP_ORDER.filter((s) => map.has(s)).map((s) => ({ status: s, items: map.get(s)!.sort(byScore) }));
   }, [jobs, q]);
 
   return (
