@@ -3,18 +3,21 @@
 import path from 'node:path';
 import { BrowserWindow, ipcMain, Notification } from 'electron';
 import type { Job, WatchFinding, WatchRunSummary, WatchSite, WatchState } from '@shared/types';
+import { lastScheduledSlot } from '@shared/schedule';
 import { evaluateJob, generateDocuments } from '../pipelines';
+import { composeProfile } from '../profile';
 import { getJob, getSettings, getWatch, newId, runsDir, setWatch, upsertJob } from '../store';
 import { fetchDetailPlain, fetchListingPlain, normalizeUrl, type ListingItem } from './adapters';
 import { CHALLENGE_MESSAGE, fetchGenericDetail, fetchGenericListing, openSiteWindow } from './generic';
 import { excludedBy, isUnavailableError, triageItems, type TriageInput, type TriageResult } from './triage';
 
 const LOG_MAX = 100;
-const SCHEDULER_TICK_MS = 10 * 60 * 1000;
+const SCHEDULER_TICK_MS = 60 * 1000;
 const FIRST_RUN_DELAY_MS = 3 * 60 * 1000;
 const MIN_POSTING_CHARS = 120;
 const AUTO_MAX_AGE_DAYS = 30;
 const OLD_POSTING_SUFFIX = ' (ancienne offre : évaluer à la main)';
+const FIRST_PASS_REASON = 'première indexation';
 
 let running = false;
 let currentWin: BrowserWindow | null = null;
@@ -138,8 +141,8 @@ async function checkSite(site: WatchSite, summary: WatchRunSummary, toTriage: Ar
       return;
     }
     const known = new Set(getWatch().findings.map((f) => normalizeUrl(f.url)));
-    // First pass on a site: the postings already online are recorded without triage (no Claude call,
-    // nothing evaluated); only what appears afterwards is triaged.
+    // First pass on a site: the postings already online are triaged too (so the ones that fit the profile are
+    // highlighted), but flagged `backlog`: never evaluated automatically, the user decides.
     const firstPass = site.last_checked_at === null;
     const fresh: WatchFinding[] = [];
     for (const it of items) {
@@ -147,11 +150,8 @@ async function checkSite(site: WatchSite, summary: WatchRunSummary, toTriage: Ar
       if (!url || known.has(url)) continue;
       known.add(url);
       const excluded = excludedBy(criteria, it.title);
-      if (firstPass) {
-        fresh.push({ id: newId(), site_id: site.id, url, title: it.title, company: it.company || site.name, location: it.location, posted_at: it.posted_at, first_seen_at: new Date().toISOString(), snippet: it.snippet, decision: 'unknown', decision_reason: 'première indexation : offre antérieure à la mise en veille, non triée', status: 'ignored', job_id: null, score: null, error: null });
-        continue;
-      }
       const f: WatchFinding = {
+        ...(firstPass ? { backlog: true } : {}),
         id: newId(),
         site_id: site.id,
         url,
@@ -176,12 +176,12 @@ async function checkSite(site: WatchSite, summary: WatchRunSummary, toTriage: Ar
       w.sites = w.sites.map((s) => (s.id === site.id ? { ...s, last_checked_at: new Date().toISOString(), last_error: null, last_count: items.length } : s));
     });
     summary.checked++;
+    const excludedCount = fresh.filter((f) => f.status === 'ignored').length;
     if (firstPass) {
-      addLog(`${site.name} : première indexation, ${fresh.length} offre(s) enregistrée(s) sans tri`);
+      addLog(`${site.name} : première indexation, ${fresh.length} offre(s) déjà en ligne, triées sans évaluation automatique${excludedCount ? ` (${excludedCount} exclue(s) par mot-clé)` : ''}`);
       return;
     }
     summary.new_items += fresh.length;
-    const excludedCount = fresh.filter((f) => f.status === 'ignored').length;
     addLog(`${site.name} : ${items.length} offre(s), ${fresh.length} nouvelle(s)${excludedCount ? `, ${excludedCount} exclue(s) par mot-clé` : ''}`);
   } catch (e) {
     const msg = errMsg(e);
@@ -195,14 +195,29 @@ async function triageNew(toTriage: Array<{ finding: WatchFinding; site: WatchSit
   if (!toTriage.length) return null;
   const w = getWatch();
   const inputs: TriageInput[] = toTriage.map(({ finding, site }) => ({ id: finding.id, site: site.name, title: finding.title, location: finding.location, posted: finding.posted_at ?? '', snippet: finding.snippet }));
-  addLog(`Tri de ${inputs.length} nouvelle(s) offre(s)…`);
-  const res = await triageItems(getSettings(), w.criteria, w.sites, inputs, runDir, addLog);
+  addLog(`Tri de ${inputs.length} offre(s) (recherche + compatibilité avec le profil)…`);
+  let profile = '';
+  try {
+    profile = composeProfile(getSettings()).text;
+  } catch {
+    /* no profile: the triage falls back on the search criteria */
+  }
+  if (!profile.trim()) addLog('Aucun profil disponible : le tri ne juge que la recherche (renseigne le profil pour repérer les offres compatibles hors mots-clés).');
+  const res = await triageItems(getSettings(), w.criteria, w.sites, inputs, runDir, addLog, profile);
   let matches = 0;
+  let profileOnly = 0;
+  let deferred = 0;
   mutate((st) => {
     st.findings = st.findings.map((f) => {
       const d = res.decisions.get(f.id);
       if (!d) return f;
+      if (d.deferred) {
+        // keyword rule without a hit: not ruled out, Claude will judge it against the profile on the next run
+        deferred++;
+        return { ...f, decision: 'unknown', decision_reason: d.reason, status: 'new' };
+      }
       if (d.match) matches++;
+      if (d.match && d.match_basis === 'profil') profileOnly++;
       const old = d.match && !recentEnough(f.posted_at);
       return {
         ...f,
@@ -211,12 +226,16 @@ async function triageNew(toTriage: Array<{ finding: WatchFinding; site: WatchSit
         location: d.location || f.location,
         decision: d.match ? 'match' : 'no_match',
         decision_reason: old ? d.reason + OLD_POSTING_SUFFIX : d.reason,
-        status: d.match ? (st.criteria.auto_evaluate && !old ? 'queued' : 'new') : 'ignored',
+        fit: d.fit,
+        match_basis: d.match_basis,
+        status: d.match ? (st.criteria.auto_evaluate && !old && !f.backlog ? 'queued' : 'new') : 'ignored',
       };
     });
   });
   summary.matches += matches;
-  addLog(`Tri terminé : ${matches} correspondance(s) sur ${inputs.length}${res.fallback ? ' (règle des mots-clés)' : res.cost_usd ? ` (${res.cost_usd.toFixed(2)} $)` : ''}`);
+  addLog(
+    `Tri terminé : ${matches} correspondance(s) sur ${inputs.length}${profileOnly ? `, dont ${profileOnly} repérée(s) grâce au profil (hors mots-clés)` : ''}${deferred ? `, ${deferred} en attente du tri par Claude` : ''}${res.fallback ? ' (règle des mots-clés)' : res.cost_usd ? ` (${res.cost_usd.toFixed(2)} $)` : ''}`,
+  );
   return res;
 }
 
@@ -232,7 +251,8 @@ function autoAllowed(): boolean {
 async function processQueued(summary: WatchRunSummary): Promise<void> {
   const queued = getWatch()
     .findings.filter((f) => f.status === 'queued' && f.decision === 'match' && !f.job_id)
-    .sort((a, b) => a.first_seen_at.localeCompare(b.first_seen_at));
+    // the daily cap goes to the best fits with the profile first, then the oldest
+    .sort((a, b) => (b.fit ?? -1) - (a.fit ?? -1) || a.first_seen_at.localeCompare(b.first_seen_at));
   if (!queued.length) return;
   if (!getWatch().criteria.auto_evaluate) {
     addLog('Évaluation automatique désactivée : les correspondances attendent une action manuelle.');
@@ -328,6 +348,15 @@ export async function runWatch(win: BrowserWindow | null, siteId?: string): Prom
     const toTriage: Array<{ finding: WatchFinding; site: WatchSite }> = [];
     for (const site of sites) await checkSite(site, summary, toTriage);
     // findings left « à trier » by an earlier failed triage get another chance (same batching, same cost bound)
+    // so do the postings recorded untriaged by the first indexation of earlier versions (once: flagged backlog)
+    const legacyBacklog = (f: WatchFinding) => f.decision === 'unknown' && f.status === 'ignored' && f.decision_reason.startsWith(FIRST_PASS_REASON);
+    const legacyIds = new Set(getWatch().findings.filter(legacyBacklog).map((f) => f.id));
+    if (legacyIds.size) {
+      mutate((w) => {
+        w.findings = w.findings.map((f) => (legacyIds.has(f.id) ? { ...f, backlog: true, status: 'new', decision_reason: '' } : f));
+      });
+      addLog(`${legacyIds.size} offre(s) de la première indexation jamais triée(s) : tri par compatibilité avec le profil (sans évaluation automatique).`);
+    }
     const pending = getWatch().findings.filter((f) => f.decision === 'unknown' && f.status === 'new' && !f.job_id && !toTriage.some((t) => t.finding.id === f.id));
     for (const f of pending) {
       const site = all.find((x) => x.id === f.site_id);
@@ -398,10 +427,15 @@ function dueNow(w: WatchState, launchedAt: number): boolean {
   const last = new Date(w.last_run_at).getTime();
   // after launch, leave a short delay before the first automatic check even when one is overdue
   if (Date.now() - launchedAt < FIRST_RUN_DELAY_MS) return false;
+  if (w.criteria.schedule_mode === 'times') {
+    // one check per fixed hour; a slot missed while the app was closed is caught up once (only the latest one)
+    const slot = lastScheduledSlot(w.criteria.schedule_hours ?? []);
+    return !!slot && last < slot.getTime();
+  }
   return Date.now() - last >= Math.max(1, w.criteria.interval_hours) * 3600 * 1000;
 }
 
-/** Registers 'watch:open-site' and starts the periodic check: only once a manual run has happened, then every interval_hours (earliest 3 min after launch). */
+/** Registers 'watch:open-site' and starts the periodic check: only once a manual run has happened, then at the fixed hours (schedule_mode 'times') or every interval_hours (earliest 3 min after launch). */
 export function startWatchScheduler(getWin: () => BrowserWindow | null): void {
   ipcMain.handle('watch:open-site', (_e, siteId: string) => {
     const site = getWatch().sites.find((s) => s.id === siteId);

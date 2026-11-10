@@ -432,6 +432,31 @@ body.in-browser .sidebar {
   border-color: transparent;
 }
 
+/* ---------- watch schedule hour picker ---------- */
+.hour-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+
+.chip.hour {
+  cursor: pointer;
+  min-width: 42px;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.chip.hour:hover {
+  border-color: var(--text-3);
+}
+
+.chip.hour.on {
+  background: var(--accent);
+  color: #fff;
+  border-color: transparent;
+}
+
 /* ---------- tabs ---------- */
 .tabs {
   display: inline-flex;
@@ -1493,6 +1518,88 @@ table.tbl {
   line-height: 1.55;
 }
 
+/* Announcement as read (Markdown), editable by double-click or « Modifier » */
+.posting-md {
+  min-height: 360px;
+  max-height: 70vh;
+  overflow: auto;
+  padding: 16px 18px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--card);
+  font-size: 14px;
+  line-height: 1.6;
+  cursor: text;
+}
+
+.posting-md h1 {
+  font-size: 22px;
+  margin: 0 0 14px;
+}
+
+.posting-md h2 {
+  font-size: 17px;
+  margin: 22px 0 8px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.posting-md h3 {
+  font-size: 14px;
+  margin: 16px 0 6px;
+  color: var(--text-2);
+}
+
+.posting-md ul,
+.posting-md ol {
+  padding-left: 22px;
+  margin: 0 0 10px;
+}
+
+.posting-md li {
+  margin-bottom: 3px;
+}
+
+.posting-md p {
+  margin: 0 0 10px;
+}
+
+/* « En bref » : résumé simple de l'annonce */
+.plain-summary .ps-lead {
+  font-size: 15px;
+  line-height: 1.55;
+  margin: 0 0 14px;
+}
+
+.plain-summary .ps-block {
+  margin-bottom: 14px;
+}
+
+.plain-summary .ps-block h4 {
+  margin: 0 0 6px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-2);
+}
+
+.plain-summary .ps-block p {
+  margin: 0 0 8px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.plain-summary .ps-block ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.plain-summary .ps-block li {
+  margin-bottom: 3px;
+}
+
 .md h1 {
   font-size: 20px;
   margin: 0 0 12px;
@@ -1632,4 +1739,12 @@ table.tbl {
 
 ::-webkit-scrollbar-track {
   background: transparent;
+}
+
+/* Veille : offres très compatibles avec le profil */
+.tbl tr.finding-fit td {
+  background: var(--accent-soft);
+}
+.tbl tr.finding-fit td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
 }

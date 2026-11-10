@@ -12,7 +12,7 @@ export const EVALUATION_SCHEMA = {
       type: 'object',
       additionalProperties: false,
       required: ['title', 'company', 'company_type', 'sector', 'location', 'country', 'contract', 'seniority',
-        'posting_language', 'languages_required', 'remote', 'salary_stated', 'deadline', 'summary', 'brand_color_hex', 'brand_color_note'],
+        'posting_language', 'languages_required', 'remote', 'salary_stated', 'deadline', 'summary', 'plain_summary', 'brand_color_hex', 'brand_color_note'],
       properties: {
         title: str, company: str, company_type: str, sector: str, location: str, country: str, contract: str,
         seniority: str,
@@ -22,6 +22,18 @@ export const EVALUATION_SCHEMA = {
         salary_stated: { type: ['string', 'null'] },
         deadline: { type: ['string', 'null'] },
         summary: str,
+        plain_summary: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['in_short', 'missions', 'client_contact', 'team', 'watch_outs'],
+          properties: {
+            in_short: str,
+            missions: strList,
+            client_contact: str,
+            team: str,
+            watch_outs: strList,
+          },
+        },
         brand_color_hex: { type: ['string', 'null'] },
         brand_color_note: str,
       },
@@ -323,10 +335,12 @@ export const WATCH_TRIAGE_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['id', 'match', 'reason', 'title_clean', 'company', 'location'],
+        required: ['id', 'match', 'fit', 'match_basis', 'reason', 'title_clean', 'company', 'location'],
         properties: {
           id: str,
           match: { type: 'boolean' },
+          fit: { type: 'integer', minimum: 0, maximum: 100 },
+          match_basis: { type: 'string', enum: ['criteres', 'profil', 'les_deux', 'aucun'] },
           reason: str,
           title_clean: str,
           company: str,

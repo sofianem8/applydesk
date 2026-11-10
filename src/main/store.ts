@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { app } from 'electron';
-import type { AppState, Job, Settings, WatchState } from '@shared/types';
+import type { AppState, Job, Settings, WatchFinding, WatchState } from '@shared/types';
 
 const HOME = os.homedir();
 const VAULT = path.join(HOME, 'Documents/Obsidian');
@@ -21,6 +21,7 @@ export const DEFAULT_SETTINGS: Settings = {
   current_job_label: '',
   current_salary_keur: 38,
   current_job_notes: '',
+  truth_rules: '',
   write_vault_notes: true,
   auth_mode: 'subscription',
   signature_image: path.join(HOME, '.claude/skills/candidature-ats/assets/signature.png'),
@@ -43,6 +44,8 @@ export const DEFAULT_WATCH: WatchState = {
     auto_generate: true,
     generate_lang: 'auto',
     with_email: false,
+    schedule_mode: 'times',
+    schedule_hours: [8, 10, 12, 14, 16, 18, 20],
     interval_hours: 6,
     max_auto_per_day: 6,
   },
@@ -87,7 +90,32 @@ export function loadState(): AppState {
   } catch {
     state = { settings: { ...DEFAULT_SETTINGS }, jobs: [], watch: JSON.parse(JSON.stringify(DEFAULT_WATCH)) as WatchState };
   }
+  // findings linked by hand before this sync existed may still read « Nouvelle » although their job was evaluated
+  for (const job of state.jobs) syncFindingsWithJob(state.watch, job);
   return state;
+}
+
+const FINDING_RANK: Record<WatchFinding['status'], number> = { new: 0, queued: 0, error: 0, ignored: 0, evaluated: 1, generated: 2 };
+
+/**
+ * Reflects a job's progress on the watch findings linked to it, whatever path created the job
+ * (automatic queue or « Créer l’annonce »): evaluated → « Évaluée » + score, generated → « Dossier généré ».
+ * Never downgrades a finding. Returns true when something changed.
+ */
+function syncFindingsWithJob(w: WatchState, job: Job): boolean {
+  const target: WatchFinding['status'] | null = job.generations?.length ? 'generated' : job.evaluations?.length ? 'evaluated' : null;
+  if (!target) return false;
+  const score = job.evaluations?.[0]?.derived?.overall ?? null;
+  let changed = false;
+  w.findings = w.findings.map((f) => {
+    if (f.job_id !== job.id) return f;
+    const status = FINDING_RANK[f.status] >= FINDING_RANK[target] ? f.status : target;
+    const nextScore = score ?? f.score;
+    if (status === f.status && nextScore === f.score) return f;
+    changed = true;
+    return { ...f, status, score: nextScore };
+  });
+  return changed;
 }
 
 export function saveState(): void {
@@ -133,6 +161,7 @@ export function upsertJob(job: Job): Job {
   job.updated_at = new Date().toISOString();
   if (i >= 0) st.jobs[i] = job;
   else st.jobs.unshift(job);
+  syncFindingsWithJob(st.watch, job);
   saveState();
   return job;
 }

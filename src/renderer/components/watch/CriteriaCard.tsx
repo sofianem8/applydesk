@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Save, Target } from 'lucide-react';
 import type { WatchCriteria } from '@shared/types';
+import { DEFAULT_SCHEDULE_HOURS, formatHours } from '@shared/schedule';
 import { Callout, Card, Segmented } from '../ui';
 
 const INTERVALS = [1, 3, 6, 12, 24];
+const HOURS = Array.from({ length: 24 }, (_, h) => h);
 
 function toList(s: string): string[] {
   return s
@@ -43,6 +45,7 @@ export function CriteriaCard({ criteria, onSave }: { criteria: WatchCriteria; on
         locations: toList(locations),
         min_score: Math.min(90, Math.max(40, Math.round(c.min_score))),
         max_auto_per_day: Math.max(0, Math.round(c.max_auto_per_day)),
+        schedule_hours: [...new Set(c.schedule_hours ?? [])].sort((a, b) => a - b),
       });
       setDirty(false);
     } finally {
@@ -62,7 +65,7 @@ export function CriteriaCard({ criteria, onSave }: { criteria: WatchCriteria; on
     >
       <div className="field">
         <label>Description libre (postes, niveau, secteurs, contraintes)</label>
-        <textarea value={c.description} onChange={(e) => set('description', e.target.value)} rows={4} placeholder="Ex. : consultant Power Platform ou IA appliquée à Lyon, junior à confirmé ; employé de l’État A1 ouvert aux ressortissants UE…" />
+        <textarea value={c.description} onChange={(e) => set('description', e.target.value)} rows={4} placeholder="Ex. : chef de projet data ou consultant IA à Lyon, junior à confirmé, télétravail partiel…" />
         <span className="help">Sert au tri par Claude : les nouvelles offres sont comparées à ce texte avant toute évaluation complète.</span>
       </div>
       <div className="grid-2">
@@ -74,7 +77,7 @@ export function CriteriaCard({ criteria, onSave }: { criteria: WatchCriteria; on
               setInclude(e.target.value);
               setDirty(true);
             }}
-            placeholder="Power Platform, IA, automatisation…"
+            placeholder="data, IA, automatisation…"
           />
           <span className="help">Indices pour le tri ; règle de secours quand Claude est indisponible (titre ou extrait contenant un de ces termes = correspondance).</span>
         </div>
@@ -142,13 +145,23 @@ export function CriteriaCard({ criteria, onSave }: { criteria: WatchCriteria; on
         </div>
         <div className="field">
           <label>Fréquence des vérifications</label>
-          <select value={c.interval_hours} onChange={(e) => set('interval_hours', Number(e.target.value))}>
-            {INTERVALS.map((h) => (
-              <option key={h} value={h}>
-                {h === 1 ? 'Toutes les heures' : h === 24 ? 'Une fois par jour' : `Toutes les ${h} heures`}
-              </option>
-            ))}
-          </select>
+          <Segmented<WatchCriteria['schedule_mode']>
+            value={c.schedule_mode ?? 'times'}
+            options={[
+              { value: 'times', label: 'Heures fixes' },
+              { value: 'interval', label: 'Intervalle' },
+            ]}
+            onChange={(v) => set('schedule_mode', v)}
+          />
+          {(c.schedule_mode ?? 'times') === 'interval' && (
+            <select value={c.interval_hours} onChange={(e) => set('interval_hours', Number(e.target.value))} style={{ marginTop: 6 }}>
+              {INTERVALS.map((h) => (
+                <option key={h} value={h}>
+                  {h === 1 ? 'Toutes les heures' : h === 24 ? 'Une fois par jour' : `Toutes les ${h} heures`}
+                </option>
+              ))}
+            </select>
+          )}
           <span className="help">Tant que l’application est ouverte, et seulement après une première vérification lancée à la main (« Vérifier maintenant »).</span>
         </div>
         <div className="field">
@@ -157,6 +170,35 @@ export function CriteriaCard({ criteria, onSave }: { criteria: WatchCriteria; on
           <span className="help">Garde-fou de coût : au-delà, les correspondances attendent le lendemain.</span>
         </div>
       </div>
+      {(c.schedule_mode ?? 'times') === 'times' && (
+        <div className="field">
+          <label>Heures de vérification</label>
+          <div className="hour-picker">
+            {HOURS.map((h) => {
+              const on = (c.schedule_hours ?? []).includes(h);
+              return (
+                <button
+                  key={h}
+                  type="button"
+                  className={`chip hour${on ? ' on' : ''}`}
+                  aria-pressed={on}
+                  onClick={() => set('schedule_hours', on ? (c.schedule_hours ?? []).filter((x) => x !== h) : [...(c.schedule_hours ?? []), h])}
+                >
+                  {h} h
+                </button>
+              );
+            })}
+            <button type="button" className="btn sm ghost" onClick={() => set('schedule_hours', [...DEFAULT_SCHEDULE_HOURS])}>
+              Par défaut
+            </button>
+          </div>
+          <span className="help">
+            {(c.schedule_hours ?? []).length
+              ? `Vérification à ${formatHours(c.schedule_hours)} (heure locale). Un créneau manqué app fermée est rattrapé une fois à la réouverture.`
+              : 'Aucune heure cochée : pas de vérification automatique.'}
+          </span>
+        </div>
+      )}
       <Callout kind="info">
         Coût indicatif : tri des nouvelles offres (Sonnet, sans outil) quelques centimes par vérification ; chaque évaluation ≈ 1–2 $ ; chaque dossier ≈ 2–4 $ avec la clé API, ou décompté du quota de l’abonnement. Garde-fous : rien ne tourne tout seul avant ta première vérification à la main ; les offres déjà en ligne au premier passage sur un site sont enregistrées sans tri ; seules les correspondances publiées depuis moins de 30 jours (ou sans date) sont évaluées automatiquement, les plus anciennes attendent ton clic ; plafond quotidien de {c.max_auto_per_day} évaluation(s) (un échec ne compte pas). Avec les deux cases cochées, l’app lance seule ces évaluations et les dossiers correspondants tant qu’elle est ouverte ; décoche-les pour ne rien dépenser sans ton accord.
       </Callout>

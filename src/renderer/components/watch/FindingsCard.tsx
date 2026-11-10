@@ -1,11 +1,18 @@
 import { useMemo, useState } from 'react';
-import { ExternalLink, EyeOff, ListChecks, RotateCcw, Sparkles } from 'lucide-react';
+import { ExternalLink, EyeOff, ListChecks, RotateCcw, Sparkles, UserCheck } from 'lucide-react';
 import type { WatchFinding, WatchSite } from '@shared/types';
 import { Card, formatDate, scoreClass } from '../ui';
 
-type Filter = 'all' | 'matches' | 'new' | 'generated' | 'ignored';
+type Filter = 'all' | 'profile' | 'matches' | 'new' | 'generated' | 'ignored';
+type Sort = 'fit' | 'date';
+
+/** Compatibility with the profile at or above which a finding counts as « compatible » (same threshold as the triage prompt). */
+const FIT_THRESHOLD = 60;
+/** At or above this, the row is highlighted. */
+const FIT_HIGHLIGHT = 75;
 
 const FILTERS: Array<{ value: Filter; label: string }> = [
+  { value: 'profile', label: 'Compatibles profil' },
   { value: 'all', label: 'Toutes' },
   { value: 'matches', label: 'Correspondances' },
   { value: 'new', label: 'Nouvelles' },
@@ -31,8 +38,16 @@ const STATUS_CLASS: Record<WatchFinding['status'], string> = {
   error: 'bad',
 };
 
+/** Sort key for « plus récente » : the publication date, or the discovery date when the site gives none. */
+function recency(f: WatchFinding): string {
+  const t = f.posted_at ? new Date(f.posted_at).getTime() : NaN;
+  return Number.isNaN(t) ? f.first_seen_at : new Date(t).toISOString();
+}
+
 function matchesFilter(f: WatchFinding, filter: Filter): boolean {
   switch (filter) {
+    case 'profile':
+      return (f.fit ?? -1) >= FIT_THRESHOLD;
     case 'matches':
       return f.decision === 'match';
     case 'new':
@@ -47,11 +62,29 @@ function matchesFilter(f: WatchFinding, filter: Filter): boolean {
 }
 
 export function FindingsCard({ findings, sites, onCreateJob, onOpenJob, onSetStatus }: { findings: WatchFinding[]; sites: WatchSite[]; onCreateJob: (f: WatchFinding) => Promise<void>; onOpenJob: (jobId: string) => void; onSetStatus: (id: string, status: WatchFinding['status']) => void }) {
-  const [filter, setFilter] = useState<Filter>('all');
+  const counts = useMemo(() => Object.fromEntries(FILTERS.map((x) => [x.value, findings.filter((f) => matchesFilter(f, x.value)).length])) as Record<Filter, number>, [findings]);
+  // the postings that fit the profile come first: default filter when there are some, default sort otherwise
+  const [filter, setFilter] = useState<Filter>(() => (counts.profile > 0 ? 'profile' : 'all'));
+  const [sort, setSort] = useState<Sort>('date');
   const [creating, setCreating] = useState<string | null>(null);
   const siteName = useMemo(() => new Map(sites.map((s) => [s.id, s.name])), [sites]);
-  const rows = useMemo(() => findings.filter((f) => matchesFilter(f, filter)).sort((a, b) => b.first_seen_at.localeCompare(a.first_seen_at)), [findings, filter]);
-  const counts = useMemo(() => Object.fromEntries(FILTERS.map((x) => [x.value, findings.filter((f) => matchesFilter(f, x.value)).length])) as Record<Filter, number>, [findings]);
+  const rows = useMemo(
+    () =>
+      findings
+        .filter((f) => matchesFilter(f, filter))
+        .sort((a, b) => {
+          if (sort === 'fit') {
+            // ignored postings sink, then best fit first (untriaged after judged ones), then most recent
+            const ign = Number(a.status === 'ignored') - Number(b.status === 'ignored');
+            if (ign) return ign;
+            const d = (b.fit ?? -1) - (a.fit ?? -1);
+            if (d) return d;
+          }
+          // most recent first: publication date when the site gives it, else the date the watch found the posting
+          return recency(b).localeCompare(recency(a)) || b.first_seen_at.localeCompare(a.first_seen_at);
+        }),
+    [findings, filter, sort],
+  );
 
   const create = async (f: WatchFinding) => {
     setCreating(f.id);
@@ -64,12 +97,22 @@ export function FindingsCard({ findings, sites, onCreateJob, onOpenJob, onSetSta
 
   return (
     <Card title="Offres trouvées" icon={<ListChecks size={15} />} hint={findings.length ? `${findings.length} au total` : undefined}>
-      <div className="req-filters" style={{ marginBottom: 10 }}>
-        {FILTERS.map((x) => (
-          <button key={x.value} className={`chip ${filter === x.value ? 'on' : ''}`} onClick={() => setFilter(x.value)}>
-            {x.label} · {counts[x.value]}
+      <div className="row wrap" style={{ marginBottom: 10, justifyContent: 'space-between', gap: 8 }}>
+        <div className="req-filters">
+          {FILTERS.map((x) => (
+            <button key={x.value} className={`chip ${filter === x.value ? 'on' : ''}`} onClick={() => setFilter(x.value)} title={x.value === 'profile' ? `Compatibilité estimée avec ton profil ≥ ${FIT_THRESHOLD}, que l’offre contienne ou non tes mots-clés` : undefined}>
+              {x.value === 'profile' && <UserCheck size={12} />} {x.label} · {counts[x.value]}
+            </button>
+          ))}
+        </div>
+        <div className="req-filters">
+          <button className={`chip ${sort === 'date' ? 'on' : ''}`} onClick={() => setSort('date')} title="De la plus récente à la plus ancienne (date de publication, sinon date de découverte)">
+            Tri : plus récentes
           </button>
-        ))}
+          <button className={`chip ${sort === 'fit' ? 'on' : ''}`} onClick={() => setSort('fit')} title="Les plus compatibles avec ton profil en premier">
+            compatibilité
+          </button>
+        </div>
       </div>
       {rows.length === 0 ? (
         <p className="muted small" style={{ padding: '12px 0' }}>
@@ -81,7 +124,7 @@ export function FindingsCard({ findings, sites, onCreateJob, onOpenJob, onSetSta
             <col />
             <col style={{ width: 130 }} />
             <col style={{ width: 92 }} />
-            <col style={{ width: 104 }} />
+            <col style={{ width: 128 }} />
             <col style={{ width: 118 }} />
             <col style={{ width: 58 }} />
             <col style={{ width: 150 }} />
@@ -99,7 +142,7 @@ export function FindingsCard({ findings, sites, onCreateJob, onOpenJob, onSetSta
           </thead>
           <tbody>
             {rows.map((f) => (
-              <tr key={f.id} style={{ opacity: f.status === 'ignored' ? 0.65 : 1 }}>
+              <tr key={f.id} className={(f.fit ?? 0) >= FIT_HIGHLIGHT && f.status !== 'ignored' ? 'finding-fit' : undefined} style={{ opacity: f.status === 'ignored' ? 0.65 : 1 }}>
                 <td>
                   <a href={f.url} target="_blank" rel="noreferrer" style={{ fontWeight: 600 }} title={f.url}>
                     {f.title || 'Sans titre'}
@@ -126,6 +169,18 @@ export function FindingsCard({ findings, sites, onCreateJob, onOpenJob, onSetSta
                   <span className={`chip ${f.decision === 'match' ? 'ok' : f.decision === 'no_match' ? 'bad' : ''}`} title={f.decision_reason || 'Pas encore triée'} style={{ cursor: 'help' }}>
                     {f.decision === 'match' ? 'Correspond' : f.decision === 'no_match' ? 'Hors cible' : 'À trier'}
                   </span>
+                  {f.fit != null && (
+                    <div className="row" style={{ gap: 4, marginTop: 4, flexWrap: 'wrap' }}>
+                      <span className={`score-pill ${scoreClass(f.fit)}`} title="Compatibilité estimée avec ton profil (tri rapide, avant l’évaluation complète)" style={{ cursor: 'help' }}>
+                        <UserCheck size={11} /> {f.fit}
+                      </span>
+                      {f.decision === 'match' && f.match_basis === 'profil' && (
+                        <span className="chip accent" title="Repérée grâce à ton profil : elle ne contient pas tes mots-clés de recherche" style={{ cursor: 'help' }}>
+                          via profil
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </td>
                 <td>
                   <span className={`chip ${STATUS_CLASS[f.status]}`}>{STATUS_LABELS[f.status]}</span>

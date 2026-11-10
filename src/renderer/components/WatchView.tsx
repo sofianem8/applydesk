@@ -1,11 +1,20 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Radar, RefreshCw, ScrollText } from 'lucide-react';
-import type { Job, WatchFinding, WatchRunSummary, WatchSite, WatchState } from '@shared/types';
+import type { Job, WatchCriteria, WatchFinding, WatchRunSummary, WatchSite, WatchState } from '@shared/types';
+import { formatHours, nextScheduledSlot } from '@shared/schedule';
 import { api } from '../api';
 import { Card, formatDateTime } from './ui';
 import { CriteriaCard } from './watch/CriteriaCard';
 import { SitesCard } from './watch/SitesCard';
 import { FindingsCard } from './watch/FindingsCard';
+
+function scheduleLabel(c: WatchCriteria): string {
+  if ((c.schedule_mode ?? 'times') === 'interval') return `toutes les ${c.interval_hours} h`;
+  const next = nextScheduledSlot(c.schedule_hours ?? []);
+  if (!next) return 'aucune heure de vérification';
+  const sameDay = next.toDateString() === new Date().toDateString();
+  return `à ${formatHours(c.schedule_hours)} · prochaine ${sameDay ? '' : 'demain '}à ${next.getHours()} h`;
+}
 
 function summaryText(s: WatchRunSummary): string {
   const parts = [`${s.checked} site(s) vérifié(s)`, `${s.new_items} nouvelle(s) offre(s)`, `${s.matches} correspondance(s)`];
@@ -91,7 +100,7 @@ export function WatchView({ initial, jobs, onOpenJob, onJobsChanged }: { initial
           <strong style={{ whiteSpace: 'nowrap' }}>Veille des offres</strong>
           <span className="muted small" style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {state.last_run_at ? `Dernière vérification : ${formatDateTime(state.last_run_at)}` : 'Aucune vérification pour l’instant : les vérifications automatiques démarrent après la première lancée à la main'}
-            {enabledCount ? ` · ${enabledCount} site(s) actif(s) · toutes les ${state.criteria.interval_hours} h` : ''}
+            {enabledCount ? ` · ${enabledCount} site(s) actif(s) · ${scheduleLabel(state.criteria)}` : ''}
             {state.auto_today.count ? ` · ${state.auto_today.count}/${state.criteria.max_auto_per_day} évaluation(s) auto aujourd’hui` : ''}
           </span>
         </div>

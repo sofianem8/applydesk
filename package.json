@@ -38,7 +38,7 @@
     "remark-gfm": "^4.0.1"
   },
   "build": {
-    "appId": "fr.mebchour.boussole",
+    "appId": "app.boussole.desktop",
     "productName": "Boussole",
     "directories": {
       "output": "release"

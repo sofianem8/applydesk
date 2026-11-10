@@ -38,8 +38,18 @@ export interface EvaluationMeta {
   salary_stated: string | null;
   deadline: string | null;
   summary: string;
+  plain_summary?: PlainSummary;     // absent on evaluations made before this field existed
   brand_color_hex: string | null;   // employer's main brand colour when known with confidence, e.g. "#86BC25"
   brand_color_note: string;         // where it comes from / how sure
+}
+
+/** Very simple read of the job for someone who has not seen the posting. */
+export interface PlainSummary {
+  in_short: string;        // one or two sentences: what the person does day to day, for whom
+  missions: string[];      // 3 to 5 concrete things the job consists of
+  client_contact: string;  // "Oui" / "Non" / "Ponctuel" + detail; says when the posting is silent
+  team: string;            // size, manager, environment when stated
+  watch_outs: string[];    // 0 to 3 practical points of attention (travel, on-call, languages, targets…)
 }
 
 export interface ScoreDimension {
@@ -372,6 +382,7 @@ export interface Settings {
   current_job_label: string;
   current_salary_keur: number;
   current_job_notes: string;
+  truth_rules: string;       // candidate-specific veracity rules (skills never to overstate, certifications never to claim), injected in the evaluation prompt
   write_vault_notes: boolean;
   auth_mode: 'auto' | 'subscription' | 'api_key';   // auto: API key if the shell defines one, else Claude login
   signature_image: string;   // PNG/JPG of the handwritten signature inserted at the bottom of each letter ('' = none)
@@ -404,7 +415,9 @@ export interface WatchCriteria {
   auto_generate: boolean;            // generate CV + letter when score >= min_score
   generate_lang: 'auto' | 'fr' | 'en';
   with_email: boolean;
-  interval_hours: number;            // how often sites are checked while the app runs
+  schedule_mode: 'times' | 'interval'; // 'times' = check at the fixed hours of schedule_hours; 'interval' = every interval_hours
+  schedule_hours: number[];          // hours of the day (0–23, local time) at which sites are checked in 'times' mode
+  interval_hours: number;            // how often sites are checked while the app runs ('interval' mode)
   max_auto_per_day: number;          // cap on automatic evaluations per day (cost guard)
 }
 
@@ -420,6 +433,9 @@ export interface WatchFinding {
   snippet: string;
   decision: 'match' | 'no_match' | 'unknown';
   decision_reason: string;
+  fit?: number | null;               // 0–100: compatibility with the candidate's PROFILE estimated by the triage (null = not judged)
+  match_basis?: 'criteres' | 'profil' | 'les_deux' | 'aucun' | null; // why it matched: the search criteria, the profile, or both
+  backlog?: boolean;                 // already online when the site was first indexed: triaged, but never evaluated automatically
   status: 'new' | 'queued' | 'evaluated' | 'generated' | 'ignored' | 'error';
   job_id: string | null;
   score: number | null;

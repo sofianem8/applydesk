@@ -18,6 +18,7 @@ export function createMockApi(): BoussoleApi {
     current_job_label: 'Entreprise — Intitulé du poste, Ville',
     current_salary_keur: 38,
     current_job_notes: '',
+    truth_rules: '',
     write_vault_notes: true,
     auth_mode: 'subscription',
     signature_image: '/Users/exemple/.claude/skills/candidature-ats/assets/signature.png',
@@ -30,7 +31,7 @@ export function createMockApi(): BoussoleApi {
   };
   const watch: WatchState = {
     sites: [],
-    criteria: { description: '', keywords_include: [], keywords_exclude: [], locations: [], min_score: 65, auto_evaluate: false, auto_generate: false, generate_lang: 'auto', with_email: false, interval_hours: 6, max_auto_per_day: 5 },
+    criteria: { description: '', keywords_include: [], keywords_exclude: [], locations: [], min_score: 65, auto_evaluate: false, auto_generate: false, generate_lang: 'auto', with_email: false, schedule_mode: 'times', schedule_hours: [8, 10, 12, 14, 16, 18, 20], interval_hours: 6, max_auto_per_day: 5 },
     findings: [],
     last_run_at: new Date().toISOString(),
     running: false,

@@ -1,7 +1,14 @@
 import { useEffect, useState } from 'react';
-import { ClipboardPaste, Link2, Sparkles, StickyNote, Trash2 } from 'lucide-react';
-import type { Job } from '@shared/types';
-import { Card } from './ui';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { ClipboardPaste, Eye, Link2, Pencil, Sparkles, StickyNote, Trash2 } from 'lucide-react';
+import type { Job, PlainSummary } from '@shared/types';
+import { Callout, Card } from './ui';
+
+/** Pasted posting text is plain text: keep its single line breaks when shown as Markdown. */
+function toMarkdown(text: string): string {
+  return text.replace(/\r\n?/g, '\n').replace(/([^\n])\n(?=[^\n])/g, '$1  \n');
+}
 
 export function PostingView({
   job,
@@ -21,6 +28,7 @@ export function PostingView({
   const [notes, setNotes] = useState(job.notes);
   const [title, setTitle] = useState(job.title);
   const [company, setCompany] = useState(job.company);
+  const [editing, setEditing] = useState(!job.posting);
 
   useEffect(() => {
     setPosting(job.posting);
@@ -28,6 +36,7 @@ export function PostingView({
     setNotes(job.notes);
     setTitle(job.title);
     setCompany(job.company);
+    setEditing(!job.posting);
   }, [job.id, job.posting, job.source_url, job.notes, job.title, job.company]);
 
   const dirty = posting !== job.posting || url !== job.source_url || notes !== job.notes || title !== job.title || company !== job.company;
@@ -36,6 +45,7 @@ export function PostingView({
   };
   const words = posting.trim() ? posting.trim().split(/\s+/).length : 0;
   const hasEval = job.evaluations.length > 0;
+  const summary: PlainSummary | undefined = job.evaluations[0]?.evaluation.meta.plain_summary;
 
   const pasteFromClipboard = async () => {
     try {
@@ -48,24 +58,55 @@ export function PostingView({
 
   return (
     <div>
+      {summary && <SummaryCard summary={summary} />}
+      {!summary && hasEval && (
+        <Callout kind="info">Résumé simple absent de cette évaluation : clique sur « Ré-évaluer le poste » pour le générer.</Callout>
+      )}
+
       <Card
         title="Texte de l’annonce"
         icon={<ClipboardPaste size={15} />}
         actions={
-          <span className="muted small">
-            {words} mot{words > 1 ? 's' : ''}
-            {dirty ? ' · modifié' : ''}
+          <span className="row" style={{ gap: 10 }}>
+            <span className="muted small">
+              {words} mot{words > 1 ? 's' : ''}
+              {dirty ? ' · modifié' : ''}
+            </span>
+            {editing ? (
+              <button
+                className="btn sm"
+                onClick={() => {
+                  save();
+                  setEditing(false);
+                }}
+              >
+                <Eye size={13} /> Aperçu
+              </button>
+            ) : (
+              <button className="btn sm" onClick={() => setEditing(true)}>
+                <Pencil size={13} /> Modifier
+              </button>
+            )}
           </span>
         }
       >
-        <textarea
-          className="posting"
-          placeholder="Colle ici le texte complet de l’offre d’emploi (titre, missions, profil recherché, avantages)…"
-          value={posting}
-          onChange={(e) => setPosting(e.target.value)}
-          onBlur={save}
-          spellCheck={false}
-        />
+        {editing ? (
+          <textarea
+            className="posting"
+            placeholder="Colle ici le texte complet de l’offre d’emploi (titre, missions, profil recherché, avantages)…"
+            value={posting}
+            onChange={(e) => setPosting(e.target.value)}
+            onBlur={save}
+            spellCheck={false}
+          />
+        ) : posting.trim() ? (
+          <div className="md posting-md" onDoubleClick={() => setEditing(true)} title="Double-clique pour modifier">
+            <ReactMarkdown remarkPlugins={[remarkGfm]}>{toMarkdown(posting)}</ReactMarkdown>
+          </div>
+        ) : (
+          <p className="muted">Aucun texte pour l’instant.</p>
+        )}
+        {editing && <span className="help">Markdown accepté : titres (#), listes (-), gras (**texte**). L’aperçu le met en forme.</span>}
         <div className="row" style={{ marginTop: 12, gap: 10 }}>
           {!posting && (
             <button className="btn" onClick={() => void pasteFromClipboard()}>
@@ -116,5 +157,39 @@ export function PostingView({
         </button>
       </div>
     </div>
+  );
+}
+
+function SummaryCard({ summary }: { summary: PlainSummary }) {
+  return (
+    <Card title="En bref" icon={<Sparkles size={15} />} className="plain-summary">
+      <p className="ps-lead">{summary.in_short}</p>
+      <div className="grid-2">
+        <div className="ps-block">
+          <h4>Missions</h4>
+          <ul>
+            {summary.missions.map((m, i) => (
+              <li key={i}>{m}</li>
+            ))}
+          </ul>
+        </div>
+        <div className="ps-block">
+          <h4>Contact avec les clients</h4>
+          <p>{summary.client_contact}</p>
+          <h4>Équipe</h4>
+          <p>{summary.team}</p>
+        </div>
+      </div>
+      {summary.watch_outs.length > 0 && (
+        <div className="ps-block">
+          <h4>Points d’attention</h4>
+          <ul>
+            {summary.watch_outs.map((w, i) => (
+              <li key={i}>{w}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </Card>
   );
 }

@@ -52,6 +52,7 @@ const vars = {
   CURRENT_JOB: '',
   CURRENT_SALARY_KEUR: '38',
   CURRENT_JOB_NOTES: '',
+  TRUTH_RULES: '(aucune règle particulière : s’en tenir strictement à la fiche)',
   WEB_SEARCH_RULE: web
     ? 'Tu peux utiliser WebSearch au plus 4 fois, uniquement pour vérifier des fourchettes de salaire (guides Hays, Michael Page, Robert Walters, Glassdoor, grilles EPSO, fonction-publique.public.lu). Aucun autre outil.'
     : 'Tu n’as accès à aucun outil : réponds uniquement à partir des informations fournies et de tes connaissances, en qualifiant la fiabilité des chiffres.',

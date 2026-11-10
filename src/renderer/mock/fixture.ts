@@ -34,6 +34,13 @@ export const SAMPLE_EVALUATION: Evaluation = {
     remote: 'Hybride, 2 jours de télétravail',
     salary_stated: null,
     deadline: null,
+    plain_summary: {
+      in_short: 'Tu conçois des tableaux de bord et des flux de données pour les clients du cabinet, et tu accompagnes les juniors de l’équipe.',
+      missions: ['Concevoir et livrer des tableaux de bord et des flux de données', 'Animer des ateliers de cadrage avec les métiers', 'Assurer la qualité des livrables', 'Coacher des consultants juniors'],
+      client_contact: 'Oui, fréquent : ateliers, réunions de cadrage et restitutions chez les clients.',
+      team: 'Practice data du cabinet ; rattachement à un manager (non précisé dans l’annonce).',
+      watch_outs: ['Anglais courant exigé en réunion', 'Niveau senior attendu dès maintenant'],
+    },
     summary: 'Poste de consultant senior data au sein d’une practice de conseil : conception de tableaux de bord et de flux, ateliers avec les clients, encadrement de juniors.',
     brand_color_hex: null,
     brand_color_note: 'Couleur de marque non identifiée avec certitude.',

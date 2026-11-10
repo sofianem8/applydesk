@@ -19,6 +19,9 @@ export interface TriageInput {
 export interface TriageDecision {
   id: string;
   match: boolean;
+  fit: number | null;          // 0–100 compatibility with the profile; null when the keyword rule decided
+  match_basis: 'criteres' | 'profil' | 'les_deux' | 'aucun' | null;
+  deferred: boolean;           // keyword rule found nothing: left « à trier » so Claude judges it against the profile next run
   reason: string;
   title_clean: string;
   company: string;
@@ -35,6 +38,8 @@ export interface TriageResult {
 export const TRIAGE_BATCH = 60;
 export const TRIAGE_MODEL = 'sonnet';
 export const TRIAGE_BUDGET_USD = 1;
+/** The profile goes whole into the triage prompt up to this size (the Obsidian sheet is ~55k chars). */
+export const TRIAGE_PROFILE_MAX_CHARS = 70_000;
 
 // ---------------------------------------------------------------------------------------------- keyword rules
 
@@ -60,14 +65,21 @@ export function excludedBy(criteria: WatchCriteria, title: string): string | nul
   return null;
 }
 
-/** Fallback rule: match when any include term appears in the title or the snippet. */
+/**
+ * Fallback rule (Claude unavailable): match when any include term appears in the title or the snippet. Without a
+ * hit the posting is NOT ruled out: it stays « à trier » (deferred) so that the next triage by Claude can judge it
+ * against the profile — a posting may fit the profile without containing any searched keyword.
+ */
 export function keywordDecision(criteria: WatchCriteria, input: TriageInput): TriageDecision {
   const text = `${input.title}\n${input.snippet}`;
   const hit = criteria.keywords_include.find((k) => containsTerm(text, k));
   return {
     id: input.id,
     match: !!hit,
-    reason: hit ? `règle mots-clés : « ${hit} » présent` : 'règle mots-clés : aucun terme recherché dans le titre ou l’extrait',
+    fit: null,
+    match_basis: hit ? 'criteres' : null,
+    deferred: !hit,
+    reason: hit ? `règle mots-clés : « ${hit} » présent (compatibilité avec le profil non estimée)` : 'aucun mot-clé recherché ; en attente du tri par Claude pour juger la compatibilité avec le profil',
     title_clean: input.title,
     company: '',
     location: input.location,
@@ -107,9 +119,17 @@ export function itemsBlock(items: TriageInput[]): string {
   return items.map((i) => `${i.id} | ${cell(i.site)} | ${cell(i.title)} | ${cell(i.location) || '—'} | ${i.posted || '—'} | ${cell(i.snippet).slice(0, 400) || '—'}`).join('\n');
 }
 
-export function buildTriagePrompt(criteria: WatchCriteria, sites: WatchSite[], items: TriageInput[]): string {
+export function profileBlock(profile: string): string {
+  const t = (profile ?? '').trim();
+  if (!t) return '(profil non renseigné : estimer `fit` d’après la description de `<criteria>`)';
+  if (t.length <= TRIAGE_PROFILE_MAX_CHARS) return t;
+  return `${t.slice(0, TRIAGE_PROFILE_MAX_CHARS)}\n\n[… profil tronqué à ${TRIAGE_PROFILE_MAX_CHARS} caractères]`;
+}
+
+export function buildTriagePrompt(criteria: WatchCriteria, sites: WatchSite[], items: TriageInput[], profile = ''): string {
   return fill(template(), {
     TODAY: new Date().toISOString().slice(0, 10),
+    PROFILE: profileBlock(profile),
     CRITERIA: criteriaBlock(criteria),
     SITES_NOTES: sitesBlock(sites),
     ITEMS: itemsBlock(items),
@@ -131,7 +151,7 @@ export function isUnavailableError(message: string): boolean {
  * (no tools, Sonnet, 1 $ cap). On an unavailable CLI (no credit, not logged in, binary missing) or any
  * failure of the call, every item of the batch gets the keyword rule and `fallback` is set.
  */
-export async function triageItems(settings: Settings, criteria: WatchCriteria, sites: WatchSite[], inputs: TriageInput[], runDir: string, log: (line: string) => void): Promise<TriageResult> {
+export async function triageItems(settings: Settings, criteria: WatchCriteria, sites: WatchSite[], inputs: TriageInput[], runDir: string, log: (line: string) => void, profile = ''): Promise<TriageResult> {
   const result: TriageResult = { decisions: new Map(), fallback: false, fallback_reason: '', cost_usd: 0 };
   if (!inputs.length) return result;
   const applyFallback = (batch: TriageInput[], why: string) => {
@@ -149,7 +169,7 @@ export async function triageItems(settings: Settings, criteria: WatchCriteria, s
 
   for (let start = 0; start < inputs.length; start += TRIAGE_BATCH) {
     const batch = inputs.slice(start, start + TRIAGE_BATCH);
-    const prompt = buildTriagePrompt(criteria, sites, batch);
+    const prompt = buildTriagePrompt(criteria, sites, batch, profile);
     try {
       fs.mkdirSync(runDir, { recursive: true });
       fs.writeFileSync(path.join(runDir, `triage-prompt-${start / TRIAGE_BATCH + 1}.md`), prompt, 'utf8');
@@ -179,7 +199,9 @@ export async function triageItems(settings: Settings, criteria: WatchCriteria, s
       for (const i of batch) {
         const d = byId.get(i.id);
         if (d) {
-          result.decisions.set(i.id, { id: i.id, match: !!d.match, reason: (d.reason ?? '').trim(), title_clean: (d.title_clean ?? '').trim() || i.title, company: (d.company ?? '').trim(), location: (d.location ?? '').trim() || i.location });
+          const fit = Number.isFinite(d.fit) ? Math.max(0, Math.min(100, Math.round(Number(d.fit)))) : null;
+          const basis = d.match_basis && ['criteres', 'profil', 'les_deux', 'aucun'].includes(d.match_basis) ? d.match_basis : null;
+          result.decisions.set(i.id, { id: i.id, match: !!d.match, fit, match_basis: d.match ? (basis === 'aucun' ? null : basis) : 'aucun', deferred: false, reason: (d.reason ?? '').trim(), title_clean: (d.title_clean ?? '').trim() || i.title, company: (d.company ?? '').trim(), location: (d.location ?? '').trim() || i.location });
         } else {
           missing++;
           result.decisions.set(i.id, keywordDecision(criteria, i));

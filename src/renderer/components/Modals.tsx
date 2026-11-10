@@ -206,6 +206,15 @@ export function SettingsModal({ settings, onSave, onClose }: { settings: Setting
         <label>Précisions (avantages, télétravail, perspectives, objectif)</label>
         <textarea value={s.current_job_notes} onChange={(e) => set('current_job_notes', e.target.value)} />
       </div>
+      <div className="field">
+        <label>Règles de véracité</label>
+        <textarea
+          value={s.truth_rules ?? ''}
+          onChange={(e) => set('truth_rules', e.target.value)}
+          placeholder="Ex. : Scrum : formation suivie, jamais « certifié ». SQL : niveau opérationnel, pas expert."
+        />
+        <span className="help">Ce que Claude ne doit jamais surévaluer ou revendiquer. Prioritaire sur le reste de l’évaluation ; reste sur cet ordinateur.</span>
+      </div>
 
       <h3 style={{ margin: '18px 0 10px' }}>Chemins</h3>
       {pathField('vault_path', 'Coffre Obsidian', 'Racine du coffre (sert au lien obsidian://).', 'folder')}

@@ -118,6 +118,7 @@ export async function evaluateJob(win: BrowserWindow | null, id: string): Promis
     CURRENT_JOB: settings.current_job_label,
     CURRENT_SALARY_KEUR: String(settings.current_salary_keur),
     CURRENT_JOB_NOTES: settings.current_job_notes || '(aucune)',
+    TRUTH_RULES: settings.truth_rules?.trim() || '(aucune règle particulière : s’en tenir strictement à la fiche)',
     WEB_SEARCH_RULE: webRule,
     USER_NOTES: userNotesBlock(job),
     LIBRARY: settings.use_library ? libraryForPrompt(readLibrary(settings.vault_path)) : '(fonction désactivée : renvoyer une liste vide)',
