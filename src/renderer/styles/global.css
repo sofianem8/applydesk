@@ -210,6 +210,34 @@ body.in-browser .sidebar {
   letter-spacing: 0.06em;
   color: hsl(var(--sh) 45% 46%);
   padding: 14px 8px 6px;
+  width: 100%;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.job-group-title:hover {
+  filter: brightness(1.15);
+}
+
+.job-group-title:focus-visible {
+  outline: 2px solid hsl(var(--sh) 80% 58% / 0.6);
+  outline-offset: -2px;
+}
+
+.job-group-title .jg-chevron {
+  flex: none;
+  margin: 0 -3px 0 -4px;
+  opacity: 0.7;
+  transform: rotate(90deg);
+  transition: transform 0.15s ease;
+}
+
+.job-group-title.collapsed .jg-chevron {
+  transform: rotate(0deg);
 }
 
 .job-group-title .jg-dot {

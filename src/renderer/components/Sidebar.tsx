@@ -1,5 +1,5 @@
 import { useMemo, useState, type CSSProperties } from 'react';
-import { BriefcaseBusiness, LayoutDashboard, Mail, Plus, Radar, Search, Settings } from 'lucide-react';
+import { BriefcaseBusiness, ChevronRight, LayoutDashboard, Mail, Plus, Radar, Search, Settings } from 'lucide-react';
 import type { Job, JobStatus, ProfileInfo } from '@shared/types';
 import { JOB_STATUS_LABELS } from '@shared/types';
 import { formatDate, scoreClass } from './ui';
@@ -22,6 +22,17 @@ const STATUS_HUE: Record<JobStatus, number> = {
 function scoreHue(n: number): number {
   const t = Math.min(1, Math.max(0, (n - 30) / 50));
   return Math.round(t * 135);
+}
+
+const COLLAPSED_KEY = 'applydesk.sidebar.collapsed';
+
+function loadCollapsed(): Set<JobStatus> {
+  try {
+    const raw = localStorage.getItem(COLLAPSED_KEY);
+    return new Set(raw ? (JSON.parse(raw) as JobStatus[]) : []);
+  } catch {
+    return new Set();
+  }
 }
 
 export function Sidebar({
@@ -56,6 +67,21 @@ export function Sidebar({
   mailPending: number;
 }) {
   const [q, setQ] = useState('');
+  const [collapsed, setCollapsed] = useState<Set<JobStatus>>(loadCollapsed);
+  const toggleGroup = (status: JobStatus) =>
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(status)) next.delete(status);
+      else next.add(status);
+      try {
+        localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...next]));
+      } catch {
+        /* storage unavailable: the choice lasts for this session only */
+      }
+      return next;
+    });
+  // a search shows every match, even in folded sections
+  const searching = q.trim().length > 0;
   const groups = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const filtered = jobs.filter((j) => !needle || `${j.title} ${j.company} ${j.posting.slice(0, 400)}`.toLowerCase().includes(needle));
@@ -103,15 +129,20 @@ export function Sidebar({
         {groups.length === 0 && <p className="muted small" style={{ padding: '18px 10px' }}>{jobs.length ? 'Aucune annonce ne correspond.' : 'Aucune annonce pour l’instant. Colle une offre pour commencer.'}</p>}
         {groups.map((g) => (
           <div key={g.status}>
-            <div
-              className={`job-group-title ${g.status === 'abandonne' ? 'muted-status' : ''}`}
+            <button
+              type="button"
+              className={`job-group-title ${g.status === 'abandonne' ? 'muted-status' : ''} ${collapsed.has(g.status) && !searching ? 'collapsed' : ''}`}
               style={{ '--sh': STATUS_HUE[g.status] } as CSSProperties}
+              onClick={() => toggleGroup(g.status)}
+              aria-expanded={!collapsed.has(g.status) || searching}
+              title={collapsed.has(g.status) ? 'Déplier la section' : 'Replier la section'}
             >
+              <ChevronRight size={12} className="jg-chevron" />
               <span className="jg-dot" />
               {JOB_STATUS_LABELS[g.status]}
               <span className="jg-count">{g.items.length}</span>
-            </div>
-            {g.items.map((j) => {
+            </button>
+            {(!collapsed.has(g.status) || searching) && g.items.map((j) => {
               const ev = j.evaluations[0];
               const score = ev?.derived.overall;
               const style = score != null ? ({ '--h': scoreHue(score), '--pct': `${Math.min(100, Math.max(0, score))}%` } as CSSProperties) : undefined;
