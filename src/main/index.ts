@@ -6,6 +6,7 @@ import { askProfileQuestions, composeProfile, importProfileDocument, saveQuestio
 import { localDay, precisionLine, syncPrecisionSection } from './precisions';
 import { createJobFromFinding, runWatch, startWatchScheduler } from './watch';
 import { startMailWatch } from './mail';
+import { startApplyFeature } from './apply';
 import { checkEnv, resetShellEnv } from './env';
 import { cancelJob, evaluateJob, generateDocuments, prepareInterview } from './pipelines';
 import { getJob, getSettings, getWatch, loadState, newId, removeJob, setSettings, setWatch, upsertJob } from './store';
@@ -307,6 +308,8 @@ function migrateLegacyData(): void {
 }
 
 app.setName('ApplyDesk');
+// Developer hook: APPLYDESK_USER_DATA=/tmp/dir runs the app on a separate data folder (tests without touching the real store).
+if (process.env.APPLYDESK_USER_DATA) app.setPath('userData', process.env.APPLYDESK_USER_DATA);
 migrateLegacyData();
 app.whenReady().then(() => {
   nativeTheme.themeSource = 'system';
@@ -315,6 +318,7 @@ app.whenReady().then(() => {
   createWindow();
   startWatchScheduler(() => win);
   startMailWatch(() => win);
+  startApplyFeature(() => win);
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });

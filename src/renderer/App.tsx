@@ -435,7 +435,7 @@ export function App() {
                     </div>
                   )
                 ))}
-              {tab === 'candidature' && <GenerationView job={job} busy={busy} onGenerate={(lang, options) => void generate(job.id, lang, options)} />}
+              {tab === 'candidature' && <GenerationView job={job} busy={busy} onGenerate={(lang, options) => void generate(job.id, lang, options)} onJobChanged={patchJob} />}
               {tab === 'entretien' && <InterviewView job={job} busy={busy} onPrepare={(lang, notes) => void prepareInterview(job.id, lang, notes)} />}
               {tab === 'precisions' && (
                 <PrecisionsView

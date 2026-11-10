@@ -50,19 +50,19 @@ function emit(win: BrowserWindow | null, e: ProgressEvent): void {
   if (win && !win.isDestroyed()) win.webContents.send('progress', e);
 }
 
-function template(name: 'evaluate' | 'generate' | 'interview'): string {
+export function template(name: 'evaluate' | 'generate' | 'interview' | 'apply'): string {
   // dist/main/index.js -> prompts are copied next to it at build time (see package.json build:prompts)
   const candidates = [path.join(__dirname, 'prompts', `${name}.md`), path.join(__dirname, '..', '..', 'src', 'main', 'prompts', `${name}.md`)];
   for (const c of candidates) if (fs.existsSync(c)) return fs.readFileSync(c, 'utf8');
   throw new Error(`Modèle de prompt introuvable : ${name}.md`);
 }
 
-function fill(tpl: string, vars: Record<string, string>): string {
+export function fill(tpl: string, vars: Record<string, string>): string {
   return tpl.replace(/\{\{([A-Z_]+)\}\}/g, (_, k: string) => (k in vars ? vars[k] : `{{${k}}}`));
 }
 
 /** The user's notes plus the precisions he gave on points raised earlier, as one block for the prompts. */
-function userNotesBlock(job: Job): string {
+export function userNotesBlock(job: Job): string {
   const parts: string[] = [];
   if (job.notes?.trim()) parts.push(job.notes.trim());
   const answered = (job.answers ?? []).filter((a) => a.answer.trim());

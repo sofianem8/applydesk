@@ -149,6 +149,16 @@ export function SettingsModal({ settings, onSave, onClose }: { settings: Setting
             ))}
           </select>
         </div>
+        <div className="field">
+          <label>Remplissage des formulaires (Postuler avec Claude)</label>
+          <select value={s.model_apply || 'sonnet'} onChange={(e) => set('model_apply', e.target.value)}>
+            {MODELS.map((m) => (
+              <option key={m.value} value={m.value}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
       <div className="field">
         <label>Authentification Claude</label>

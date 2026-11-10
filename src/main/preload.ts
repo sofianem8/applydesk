@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { ApplyDeskApi, MailState, ProgressEvent, WatchState } from '@shared/types';
+import type { ApplyDeskApi, ApplySession, MailState, ProgressEvent, WatchState } from '@shared/types';
 
 const api: ApplyDeskApi = {
   getState: () => ipcRenderer.invoke('state:get'),
@@ -45,6 +45,17 @@ const api: ApplyDeskApi = {
     const handler = (_: unknown, s: MailState) => cb(s);
     ipcRenderer.on('mail', handler);
     return () => ipcRenderer.removeListener('mail', handler);
+  },
+  applyStart: (jobId) => ipcRenderer.invoke('apply:start', jobId),
+  applyContinue: (jobId, message) => ipcRenderer.invoke('apply:continue', jobId, message),
+  applyStop: (jobId) => ipcRenderer.invoke('apply:stop', jobId),
+  applyMarkSent: (jobId) => ipcRenderer.invoke('apply:sent', jobId),
+  applyShowWindow: (jobId) => ipcRenderer.invoke('apply:show', jobId),
+  applyGetSessions: () => ipcRenderer.invoke('apply:sessions'),
+  onApply: (cb) => {
+    const handler = (_: unknown, s: ApplySession[]) => cb(s);
+    ipcRenderer.on('apply', handler);
+    return () => ipcRenderer.removeListener('apply', handler);
   },
   checkEnv: () => ipcRenderer.invoke('env:check'),
   loginClaude: () => ipcRenderer.invoke('auth:login'),

@@ -1,4 +1,4 @@
-import type { AppState, ApplyDeskApi, Job, MailState, ProfileSource, ProgressEvent, Settings, WatchFinding, WatchSite, WatchState } from '@shared/types';
+import type { AppState, ApplyDeskApi, ApplySession, Job, MailState, ProfileSource, ProgressEvent, Settings, WatchFinding, WatchSite, WatchState } from '@shared/types';
 import { SAMPLE_EVALUATION, SAMPLE_GENERATION, SAMPLE_INTERVIEW, sampleJob } from './fixture';
 
 /** Browser-only stand-in for the Electron bridge, used to design the UI outside Electron. */
@@ -14,6 +14,7 @@ export function createMockApi(): ApplyDeskApi {
     claude_path: '',
     model_eval: 'opus',
     model_gen: 'opus',
+    model_apply: 'sonnet',
     web_search: true,
     current_job_label: 'Entreprise — Intitulé du poste, Ville',
     current_salary_keur: 38,
@@ -54,6 +55,9 @@ export function createMockApi(): ApplyDeskApi {
   const watchListeners = new Set<(s: WatchState) => void>();
   const jobs: Job[] = [sampleJob(), ...demoJobs()];
   const mail: MailState = demoMail(jobs);
+  const applySessions = new Map<string, ApplySession>();
+  const applyListeners = new Set<(s: ApplySession[]) => void>();
+  const pushApply = () => applyListeners.forEach((l) => l(Array.from(applySessions.values()).map((x) => ({ ...x }))));
   const mailListeners = new Set<(s: MailState) => void>();
   const pushMail = () => {
     const copy = { ...mail, accounts: [...mail.accounts], matches: [...mail.matches] };
@@ -238,6 +242,59 @@ export function createMockApi(): ApplyDeskApi {
       return pushMail();
     },
     async mailOpen() {},
+    async applyStart(jobId) {
+      const j = find(jobId);
+      const sess: ApplySession = {
+        job_id: jobId, phase: 'working', report: null, message: '', url: j.source_url || 'https://example.com/jobs/apply',
+        steps: ['Lecture du formulaire'], filled: [], missing: [], consents: [], uploaded: [],
+        files: [{ key: 'cv_pdf', label: 'CV (PDF) — CV_Candidat.pdf', path: '/tmp/CV_Candidat.pdf' }, { key: 'letter_pdf', label: 'Lettre de motivation (PDF) — Lettre_Candidat.pdf', path: '/tmp/Lettre_Candidat.pdf' }],
+        window_open: true, cost_usd: null, started_at: new Date().toISOString(), error: null,
+      };
+      applySessions.set(jobId, sess);
+      pushApply();
+      setTimeout(() => {
+        Object.assign(sess, { phase: 'waiting_user', report: 'login_required', message: 'Le site demande un compte candidat. Connecte-toi (ou crée ton compte) dans la fenêtre, puis clique sur Continuer.', steps: [...sess.steps, 'Clic', 'Lecture du formulaire'], cost_usd: 0.12 });
+        pushApply();
+      }, 1200);
+      return sess;
+    },
+    async applyContinue(jobId, message) {
+      const sess = applySessions.get(jobId)!;
+      Object.assign(sess, { phase: 'working', steps: [...sess.steps, 'Lecture du formulaire', 'Saisie : Dupont', 'Dépôt du fichier cv_pdf'] });
+      pushApply();
+      setTimeout(() => {
+        Object.assign(sess, {
+          phase: 'waiting_user', report: message ? 'ready_to_submit' : 'needs_input',
+          message: message ? 'Tout est rempli et les deux PDF sont déposés. Relis la page, coche les consentements puis clique toi-même sur « Envoyer ma candidature ».' : 'Il me manque deux réponses pour finir la dernière page.',
+          filled: [{ field: 'Nom', value: 'Dupont' }, { field: 'Prénom', value: 'Camille' }, { field: 'E-mail', value: 'camille.dupont@example.com' }, { field: 'Poste actuel', value: 'Consultante data' }],
+          missing: message ? [] : [{ question: 'Prétentions salariales annuelles brutes', note: 'Champ obligatoire, en euros' }, { question: 'Date de disponibilité', note: '' }],
+          consents: ['J’accepte la politique de confidentialité', 'Recevoir les alertes emploi (facultatif, laissée décochée)'],
+          uploaded: ['CV_Candidat.pdf', 'Lettre_Candidat.pdf'], cost_usd: 0.41,
+        });
+        pushApply();
+      }, 1500);
+      return sess;
+    },
+    async applyStop(jobId) {
+      const sess = applySessions.get(jobId) ?? null;
+      if (sess) { sess.phase = 'ended'; pushApply(); }
+      return sess;
+    },
+    async applyMarkSent(jobId) {
+      const sess = applySessions.get(jobId);
+      if (sess) { sess.phase = 'ended'; pushApply(); }
+      const j = find(jobId);
+      j.status = 'envoye';
+      return { ...j };
+    },
+    async applyShowWindow() {},
+    async applyGetSessions() {
+      return Array.from(applySessions.values());
+    },
+    onApply(cb) {
+      applyListeners.add(cb);
+      return () => applyListeners.delete(cb);
+    },
     onMail(cb) {
       mailListeners.add(cb);
       return () => mailListeners.delete(cb);

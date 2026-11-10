@@ -3,10 +3,11 @@ import { BookOpen, Copy, ExternalLink, FileText, FolderGit2, FolderOpen, Languag
 import type { GenerateOptions, GenerationRun, Job } from '@shared/types';
 import { api } from '../api';
 import { Callout, Card, Segmented, formatDateTime, formatDuration } from './ui';
+import { ApplyCard } from './ApplyCard';
 
 type ThemeChoice = 'brand' | 'default';
 
-export function GenerationView({ job, busy, onGenerate }: { job: Job; busy: boolean; onGenerate: (lang: 'fr' | 'en', options: GenerateOptions) => void }) {
+export function GenerationView({ job, busy, onGenerate, onJobChanged }: { job: Job; busy: boolean; onGenerate: (lang: 'fr' | 'en', options: GenerateOptions) => void; onJobChanged: (j: Job) => void }) {
   const ev = job.evaluations[0];
   const defaultLang: 'fr' | 'en' = ev?.evaluation.meta.posting_language === 'fr' ? 'fr' : 'en';
   const [lang, setLang] = useState<'fr' | 'en'>(defaultLang);
@@ -78,6 +79,8 @@ export function GenerationView({ job, busy, onGenerate }: { job: Job; busy: bool
           <textarea placeholder="Ex. : insister sur l’avant-vente, mentionner la disponibilité au 1er mars, viser le niveau Senior…" value={instructions} onChange={(e) => setInstructions(e.target.value)} />
         </div>
       </Card>
+
+      {job.generations.some((g) => g.result) && <ApplyCard job={job} onJobChanged={onJobChanged} />}
 
       {job.generations.map((g, idx) => (
         <GenerationResultCard key={g.id} run={g} isLatest={idx === 0} />

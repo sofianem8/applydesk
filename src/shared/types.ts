@@ -383,6 +383,7 @@ export interface Settings {
   claude_path: string;
   model_eval: string;       // e.g. "sonnet", "opus", "fable"
   model_gen: string;
+  model_apply: string;      // model that fills application forms in the « Postuler avec Claude » browser window
   web_search: boolean;
   current_job_label: string;
   current_salary_keur: number;
@@ -621,7 +622,29 @@ export type ProgressEvent =
   | { type: 'done'; jobId: string; task: TaskKind }
   | { type: 'error'; jobId: string; task: TaskKind; message: string };
 
-export type TaskKind = 'evaluate' | 'generate' | 'interview' | 'questions' | 'watch' | 'mail';
+export type TaskKind = 'evaluate' | 'generate' | 'interview' | 'questions' | 'watch' | 'mail' | 'apply';
+
+/** « Postuler avec Claude »: Claude fills the application form of a posting in an ApplyDesk browser window.
+ *  The candidate signs in himself, answers what Claude cannot know and clicks the final submit button himself. */
+export type ApplyReportState = 'login_required' | 'needs_input' | 'ready_to_submit' | 'blocked';
+
+export interface ApplySession {
+  job_id: string;
+  phase: 'starting' | 'working' | 'waiting_user' | 'ended' | 'error';
+  report: ApplyReportState | null;     // what Claude said at the end of its last turn
+  message: string;                     // Claude's message to the candidate (last turn)
+  url: string;                         // current page of the browser window
+  steps: string[];                     // recent actions, newest last
+  filled: Array<{ field: string; value: string }>;
+  missing: Array<{ question: string; note: string }>;
+  consents: string[];                  // checkboxes left for the candidate (terms, privacy policy…)
+  uploaded: string[];                  // labels of the files put in the form
+  files: Array<{ key: string; label: string; path: string }>;   // dossier files Claude may upload
+  window_open: boolean;
+  cost_usd: number | null;
+  started_at: string;
+  error: string | null;
+}
 
 export interface ApplyDeskApi {
   getState(): Promise<AppState>;
@@ -672,4 +695,12 @@ export interface ApplyDeskApi {
   pickFile(current: string): Promise<string | null>;
   onProgress(cb: (e: ProgressEvent) => void): () => void;
   onMenu(cb: (command: string) => void): () => void;
+  // « Postuler avec Claude »
+  applyStart(jobId: string): Promise<ApplySession>;          // opens the browser window on the posting and starts Claude
+  applyContinue(jobId: string, message: string): Promise<ApplySession>;   // candidate signed in / answered: Claude resumes
+  applyStop(jobId: string): Promise<ApplySession | null>;    // ends Claude's run (the window stays open)
+  applyMarkSent(jobId: string): Promise<Job>;                // the candidate submitted: status « Envoyée », run ended
+  applyShowWindow(jobId: string): Promise<void>;
+  applyGetSessions(): Promise<ApplySession[]>;
+  onApply(cb: (sessions: ApplySession[]) => void): () => void;
 }

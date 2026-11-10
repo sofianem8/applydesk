@@ -45,6 +45,16 @@ L'onglet « Courrier des recruteurs » lit les boîtes mail surveillées (app Ma
 - **Statuts** : quand la réponse est claire (confiance au-dessus du seuil, 80 % par défaut), le statut avance tout seul (accusé → Envoyée, invitation → Entretien, offre → Offre reçue, refus → Refus), avec une notification macOS et une entrée d'historique marquée « mail ». Un statut ne recule jamais tout seul ; une candidature close ou non identifiée passe par « À confirmer ». Chaque mise à jour automatique peut être annulée.
 - **Rythme** : première vérification à la main (elle lit les 60 derniers jours par défaut), puis toutes les 30 minutes tant que l'app est ouverte.
 
+## Postuler avec Claude
+
+Quand le dossier est prêt, la carte « Postuler avec Claude » de l'onglet Candidature ouvre l'offre (lien de l'onglet Annonce) dans une **fenêtre de navigateur d'ApplyDesk**, et Claude remplit le formulaire du site.
+
+- **Connexion par le candidat** : si le site demande un compte, Claude s'arrête. Tu te connectes (ou crées ton compte) dans la fenêtre, puis tu cliques sur « Je suis connecté, continuer ». La fenêtre a sa propre session persistante, donc les connexions restent d'une candidature à l'autre. L'outil de saisie refuse les champs mot de passe.
+- **Remplissage** : identité, parcours, champs libres (tirés de la lettre et du mail d'accompagnement) et dépôt du CV et de la lettre en PDF, même dans un champ fichier caché. Claude n'utilise que les faits du profil, des précisions et du dossier.
+- **Questions sans réponse** (prétentions, disponibilité, préavis…) : Claude laisse le champ vide et les liste dans la carte. Tu réponds dans la zone de texte et il reprend.
+- **Ce qui reste au candidat** : les cases de consentement (confidentialité, conditions, déclarations) et le bouton d'envoi final. L'outil `click` refuse les boutons du type « Envoyer ma candidature » ou « Submit application ». Ensuite, « J'ai envoyé la candidature » passe le statut à Envoyée.
+- **Technique** : `claude -p` en session multi-tours (`--input-format stream-json`). Tous les outils intégrés sont coupés (`--tools ''`). Les seuls outils sont ceux de la fenêtre (`page_snapshot`, `fill`, `type_text`, `select_option`, `set_checked`, `click`, `press_key`, `upload_file`, `navigate`, `wait`, `screenshot`, `page_text`), servis par `resources/scripts/apply-browser-mcp.mjs`. Ce serveur MCP stdio est lancé avec le Node d'Electron et relaie chaque appel à l'app sur la boucle locale, avec un jeton propre à chaque session. Les fichiers sont désignés par une clé (`cv_pdf`, `letter_pdf`…), jamais par un chemin. Le modèle se choisit dans les réglages (Sonnet par défaut). Le prompt et le journal de chaque session sont dans `runs/apply-*`.
+
 ## Sources du profil
 
 ApplyDesk a besoin de faits vrais sur toi ; trois sources cumulables, relues à chaque évaluation (menu « Profil ») :

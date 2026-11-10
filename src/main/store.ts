@@ -17,6 +17,7 @@ export const DEFAULT_SETTINGS: Settings = {
   claude_path: '',
   model_eval: 'opus',
   model_gen: 'opus',
+  model_apply: 'sonnet',
   web_search: true,
   current_job_label: '',
   current_salary_keur: 38,
