@@ -3,7 +3,7 @@ import { CalendarClock, ExternalLink, EyeOff, Filter as FilterIcon, Landmark, Li
 import type { WatchFinding, WatchSite } from '@shared/types';
 import { Card, formatDate, scoreClass } from '../ui';
 
-type Filter = 'all' | 'profile' | 'public' | 'matches' | 'new' | 'generated' | 'ignored';
+type Filter = 'all' | 'profile' | 'public' | 'matches' | 'new' | 'created' | 'ignored';
 type Sort = 'fit' | 'date' | 'deadline';
 
 /** Compatibility with the profile at or above which a finding counts as « compatible » (same threshold as the triage prompt). */
@@ -17,8 +17,8 @@ const FILTERS: Array<{ value: Filter; label: string }> = [
   { value: 'all', label: 'Toutes' },
   { value: 'matches', label: 'Correspondances' },
   { value: 'new', label: 'Nouvelles' },
-  { value: 'generated', label: 'Dossiers générés' },
-  { value: 'ignored', label: 'Ignorées' },
+  { value: 'created', label: 'Annonces créées' },
+  { value: 'ignored', label: 'Masquées' },
 ];
 
 const STATUS_LABELS: Record<WatchFinding['status'], string> = {
@@ -188,20 +188,25 @@ function HeaderFilter({ label, col, options, counts, selected, open, onOpen, onC
   );
 }
 
+/** A posting already handled: turned into an application (« Créer l'annonce ») or hidden by the user. */
+function isHandled(f: WatchFinding): boolean {
+  return !!f.job_id || f.status === 'ignored';
+}
+
 function matchesFilter(f: WatchFinding, filter: Filter): boolean {
+  // handled postings only appear in their own two lists
+  if (filter === 'created') return !!f.job_id;
+  if (filter === 'ignored') return f.status === 'ignored' && !f.job_id;
+  if (isHandled(f)) return false;
   switch (filter) {
     case 'public':
-      return !!f.kind && f.status !== 'ignored';
+      return !!f.kind;
     case 'profile':
       return (f.fit ?? -1) >= FIT_THRESHOLD;
     case 'matches':
       return f.decision === 'match';
     case 'new':
       return f.status === 'new' || f.status === 'queued';
-    case 'generated':
-      return f.status === 'generated';
-    case 'ignored':
-      return f.status === 'ignored';
     default:
       return true;
   }
