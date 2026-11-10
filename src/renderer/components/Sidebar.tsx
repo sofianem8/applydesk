@@ -1,10 +1,28 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 import { BriefcaseBusiness, LayoutDashboard, Mail, Plus, Radar, Search, Settings } from 'lucide-react';
 import type { Job, JobStatus, ProfileInfo } from '@shared/types';
 import { JOB_STATUS_LABELS } from '@shared/types';
 import { formatDate, scoreClass } from './ui';
 
 const GROUP_ORDER: JobStatus[] = ['nouveau', 'evalue', 'genere', 'envoye', 'entretien', 'offre', 'refus', 'abandonne'];
+
+/** Hue of each status header dot (HSL degrees). */
+const STATUS_HUE: Record<JobStatus, number> = {
+  nouveau: 210,
+  evalue: 262,
+  genere: 188,
+  envoye: 228,
+  entretien: 38,
+  offre: 140,
+  refus: 4,
+  abandonne: 0,
+};
+
+/** Continuous score hue: red (≤ 30) → amber (~50) → green (≥ 80). */
+function scoreHue(n: number): number {
+  const t = Math.min(1, Math.max(0, (n - 30) / 50));
+  return Math.round(t * 135);
+}
 
 export function Sidebar({
   jobs,
@@ -82,16 +100,31 @@ export function Sidebar({
         {groups.length === 0 && <p className="muted small" style={{ padding: '18px 10px' }}>{jobs.length ? 'Aucune annonce ne correspond.' : 'Aucune annonce pour l’instant. Colle une offre pour commencer.'}</p>}
         {groups.map((g) => (
           <div key={g.status}>
-            <div className="job-group-title">{JOB_STATUS_LABELS[g.status]}</div>
+            <div
+              className={`job-group-title ${g.status === 'abandonne' ? 'muted-status' : ''}`}
+              style={{ '--sh': STATUS_HUE[g.status] } as CSSProperties}
+            >
+              <span className="jg-dot" />
+              {JOB_STATUS_LABELS[g.status]}
+              <span className="jg-count">{g.items.length}</span>
+            </div>
             {g.items.map((j) => {
               const ev = j.evaluations[0];
+              const score = ev?.derived.overall;
+              const style = score != null ? ({ '--h': scoreHue(score), '--pct': `${Math.min(100, Math.max(0, score))}%` } as CSSProperties) : undefined;
               return (
-                <button key={j.id} className={`job-item ${j.id === selectedId ? 'active' : ''}`} onClick={() => onSelect(j.id)}>
+                <button
+                  key={j.id}
+                  className={`job-item ${score != null ? 'scored' : ''} ${j.id === selectedId ? 'active' : ''}`}
+                  style={style}
+                  onClick={() => onSelect(j.id)}
+                >
                   <span className="ji-title">{j.title || 'Annonce sans titre'}</span>
-                  {ev ? <span className={`score-pill ${scoreClass(ev.derived.overall)}`}>{ev.derived.overall}</span> : <span className="score-pill" style={{ opacity: 0.6 }}>—</span>}
+                  {score != null ? <span className={`score-pill ${scoreClass(score)}`}>{score}</span> : <span className="score-pill" style={{ opacity: 0.6 }}>—</span>}
                   <span className="ji-sub">
                     {j.company || 'Entreprise inconnue'} · {formatDate(j.created_at)}
                   </span>
+                  {score != null && <span className="ji-meter" aria-hidden />}
                 </button>
               );
             })}

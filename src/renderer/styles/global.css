@@ -200,12 +200,47 @@ body.in-browser .sidebar {
 }
 
 .job-group-title {
+  --sh: 220;
+  display: flex;
+  align-items: center;
+  gap: 7px;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 650;
   text-transform: uppercase;
   letter-spacing: 0.06em;
+  color: hsl(var(--sh) 45% 46%);
+  padding: 14px 8px 6px;
+}
+
+.job-group-title .jg-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: hsl(var(--sh) 80% 58%);
+  box-shadow: 0 0 0 3px hsl(var(--sh) 80% 58% / 0.18);
+}
+
+.job-group-title .jg-count {
+  margin-left: auto;
+  font-size: 10.5px;
+  letter-spacing: 0;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: hsl(var(--sh) 70% 55% / 0.12);
+  color: hsl(var(--sh) 50% 45%);
+  font-variant-numeric: tabular-nums;
+}
+
+.job-group-title.muted-status {
   color: var(--text-3);
-  padding: 12px 8px 6px;
+}
+.job-group-title.muted-status .jg-dot {
+  background: var(--text-3);
+  box-shadow: 0 0 0 3px rgba(127, 127, 127, 0.16);
+}
+.job-group-title.muted-status .jg-count {
+  background: rgba(127, 127, 127, 0.12);
+  color: var(--text-3);
 }
 
 .job-item {
@@ -278,6 +313,105 @@ body.in-browser .sidebar {
 .job-item.active .score-pill {
   background: rgba(255, 255, 255, 0.22);
   color: #fff;
+}
+
+/* ---------- score colours in the job list ---------- */
+.job-item.scored {
+  --h: 40;
+  --tint: hsl(var(--h) 85% 52%);
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(90deg, hsl(var(--h) 85% 52% / 0.13), hsl(var(--h) 85% 52% / 0.04) 55%, transparent 90%);
+  padding-bottom: 12px;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.job-item.scored::before {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--tint);
+  box-shadow: 0 0 8px var(--tint);
+}
+
+.job-item.scored:hover {
+  background: linear-gradient(90deg, hsl(var(--h) 85% 52% / 0.22), hsl(var(--h) 85% 52% / 0.08) 60%, rgba(127, 127, 127, 0.06));
+}
+
+.job-item.scored .score-pill {
+  min-width: 30px;
+  text-align: center;
+  color: #fff;
+  background: linear-gradient(135deg, hsl(calc(var(--h) + 12) 88% 58%), hsl(calc(var(--h) - 8) 82% 45%));
+  box-shadow: 0 1px 6px hsl(var(--h) 85% 50% / 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.18);
+}
+
+.job-item .ji-meter {
+  position: absolute;
+  left: 13px;
+  right: 10px;
+  bottom: 5px;
+  height: 3px;
+  border-radius: 999px;
+  background: hsl(var(--h) 60% 50% / 0.14);
+  overflow: hidden;
+}
+
+.job-item .ji-meter::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--pct);
+  border-radius: inherit;
+  background: linear-gradient(90deg, hsl(calc(var(--h) - 20) 85% 55%), hsl(var(--h) 85% 52%));
+}
+
+.job-item.scored.active,
+.job-item.scored.active:hover {
+  background: linear-gradient(90deg, hsl(var(--h) 80% 42%), var(--accent) 70%);
+  box-shadow: 0 4px 14px hsl(var(--h) 80% 40% / 0.3);
+}
+
+.job-item.scored.active::before {
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: none;
+}
+
+.job-item.scored.active .score-pill {
+  background: rgba(255, 255, 255, 0.24);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+
+.job-item.scored.active .ji-meter {
+  background: rgba(255, 255, 255, 0.22);
+}
+.job-item.scored.active .ji-meter::after {
+  background: #fff;
+}
+
+@media (prefers-color-scheme: dark) {
+  .job-group-title {
+    color: hsl(var(--sh) 70% 72%);
+  }
+  .job-group-title .jg-count {
+    color: hsl(var(--sh) 70% 75%);
+    background: hsl(var(--sh) 70% 60% / 0.16);
+  }
+  .job-item.scored {
+    --tint: hsl(var(--h) 90% 60%);
+    background: linear-gradient(90deg, hsl(var(--h) 90% 55% / 0.16), hsl(var(--h) 90% 55% / 0.05) 55%, transparent 90%);
+  }
+  .job-item.scored:hover {
+    background: linear-gradient(90deg, hsl(var(--h) 90% 55% / 0.26), hsl(var(--h) 90% 55% / 0.09) 60%, rgba(255, 255, 255, 0.04));
+  }
+  .job-item .ji-meter {
+    background: hsl(var(--h) 60% 60% / 0.16);
+  }
 }
 
 .sidebar-footer {
