@@ -189,21 +189,25 @@ export function CriteriaCard({ criteria, onSave }: { criteria: WatchCriteria; on
         <div className="field">
           <label>Heures de vérification</label>
           <div className="hour-picker">
-            {HOURS.map((h) => {
-              const on = (c.schedule_hours ?? []).includes(h);
-              return (
-                <button
-                  key={h}
-                  type="button"
-                  className={`chip hour${on ? ' on' : ''}`}
-                  aria-pressed={on}
-                  onClick={() => set('schedule_hours', on ? (c.schedule_hours ?? []).filter((x) => x !== h) : [...(c.schedule_hours ?? []), h])}
-                >
-                  {h} h
-                </button>
-              );
-            })}
-            <button type="button" className="btn sm ghost" onClick={() => set('schedule_hours', [...DEFAULT_SCHEDULE_HOURS])}>
+            <div className="hour-strip" role="group" aria-label="Heures de vérification">
+              {HOURS.map((h) => {
+                const on = (c.schedule_hours ?? []).includes(h);
+                const night = h < 7 || h > 21;
+                return (
+                  <button
+                    key={h}
+                    type="button"
+                    className={`hour-cell${on ? ' on' : ''}${night ? ' night' : ''}`}
+                    aria-pressed={on}
+                    title={`${h} h`}
+                    onClick={() => set('schedule_hours', on ? (c.schedule_hours ?? []).filter((x) => x !== h) : [...(c.schedule_hours ?? []), h].sort((a, b) => a - b))}
+                  >
+                    {h}
+                  </button>
+                );
+              })}
+            </div>
+            <button type="button" className="btn sm ghost" style={{ flex: 'none' }} onClick={() => set('schedule_hours', [...DEFAULT_SCHEDULE_HOURS])}>
               Par défaut
             </button>
           </div>

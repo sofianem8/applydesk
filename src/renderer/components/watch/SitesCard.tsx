@@ -149,7 +149,7 @@ export function SitesCard({ sites, findings, busySiteId, running, onSave, onChec
             </tr>
           </thead>
           <tbody>
-            {sites.map((s) => {
+            {[...sites].sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' })).map((s) => {
               // the human check may block the listing (site.last_error) or only the posting pages (finding.error)
               const antiRobot = (!!s.last_error && ANTI_ROBOT_RE.test(s.last_error)) || findings.some((f) => f.site_id === s.id && !!f.error && ANTI_ROBOT_RE.test(f.error));
               return (

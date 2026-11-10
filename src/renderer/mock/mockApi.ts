@@ -168,11 +168,11 @@ export function createMockApi(): BoussoleApi {
     },
     async watchSaveSites(sites) {
       watch.sites = sites;
-      return watch;
+      return { ...watch };
     },
     async watchSaveCriteria(criteria) {
       watch.criteria = criteria;
-      return watch;
+      return { ...watch };
     },
     async watchRunNow() {
       watch.log = ['Vérification simulée : rien de nouveau.', ...watch.log].slice(0, 20);

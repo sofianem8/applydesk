@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
-import { Radar, RefreshCw, ScrollText } from 'lucide-react';
+import { ChevronDown, ChevronRight, Radar, RefreshCw, ScrollText } from 'lucide-react';
 import type { Job, WatchCriteria, WatchFinding, WatchRunSummary, WatchSite, WatchState } from '@shared/types';
 import { formatHours, nextScheduledSlot } from '@shared/schedule';
 import { api } from '../api';
@@ -28,6 +28,22 @@ export function WatchView({ initial, jobs, onOpenJob, onJobsChanged }: { initial
   const [state, setState] = useState<WatchState>(initial);
   const [busySite, setBusySite] = useState<string | null>(null); // 'all' or a site id
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
+  const [logOpen, setLogOpen] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('watch.logOpen') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleLog = () =>
+    setLogOpen((v) => {
+      try {
+        localStorage.setItem('watch.logOpen', v ? '0' : '1');
+      } catch {
+        /* ignore */
+      }
+      return !v;
+    });
   const timer = useRef<number | null>(null);
   const jobsChanged = useRef(onJobsChanged);
   jobsChanged.current = onJobsChanged;
@@ -120,16 +136,27 @@ export function WatchView({ initial, jobs, onOpenJob, onJobsChanged }: { initial
           <CriteriaCard criteria={state.criteria} onSave={saveCriteria} />
           <SitesCard sites={state.sites} findings={state.findings} busySiteId={busySite} running={running} onSave={saveSites} onCheck={(id) => void run(id)} onOpenInApp={(id) => void api.watchOpenSite(id).catch((e: Error) => say(e.message, true))} />
           <FindingsCard findings={state.findings} sites={state.sites} onCreateJob={createJob} onOpenJob={onOpenJob} onSetStatus={(id, status) => void setStatus(id, status)} />
-          <Card title="Journal" icon={<ScrollText size={15} />} hint={state.log.length ? `${state.log.length} ligne(s)` : undefined}>
-            {state.log.length === 0 ? (
-              <p className="muted small" style={{ padding: '8px 0' }}>Le journal des vérifications apparaîtra ici.</p>
-            ) : (
-              <div className="log" style={{ maxHeight: 320, marginTop: 0 }}>
-                {state.log.map((l, i) => (
-                  <div key={i}>{l}</div>
-                ))}
-              </div>
-            )}
+          <Card
+            title="Journal"
+            className={logOpen ? undefined : 'collapsed'}
+            icon={<ScrollText size={15} />}
+            actions={
+              <button type="button" className="btn sm ghost" onClick={toggleLog} aria-expanded={logOpen}>
+                {state.log.length ? `${state.log.length} ligne(s) · ` : ''}
+                {logOpen ? 'Masquer' : 'Afficher'} {logOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+              </button>
+            }
+          >
+            {logOpen &&
+              (state.log.length === 0 ? (
+                <p className="muted small" style={{ padding: '8px 0' }}>Le journal des vérifications apparaîtra ici.</p>
+              ) : (
+                <div className="log" style={{ maxHeight: 320, marginTop: 0 }}>
+                  {state.log.map((l, i) => (
+                    <div key={i}>{l}</div>
+                  ))}
+                </div>
+              ))}
           </Card>
         </div>
       </div>
