@@ -8,7 +8,13 @@ export interface ListingItem {
   location: string;
   posted_at: string | null;   // ISO date (YYYY-MM-DD) or null
   snippet: string;            // plain text, 400 chars max
+  key?: string;               // identity when several rows of a listing share one link (url + row title)
+  deadline?: string | null;   // application deadline (ISO) when the listing states it
+  grade?: string;             // grade / function group when the listing states it (AD 7, FG IV…)
+  contract?: string;          // contract type when the listing states it
+  reference?: string;         // reference of the notice when the listing states it
 }
+
 
 export const BROWSER_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
 const FETCH_TIMEOUT_MS = 25_000;
@@ -124,6 +130,27 @@ export function companyFromDescription(text: string): string {
   return s.length > 80 ? '' : s;
 }
 
+/** <category domain="X">value</category> pairs of an RSS item (EU Careers puts City, Grade, Contract type… there). */
+export function rssCategories(block: string): Array<{ domain: string; value: string }> {
+  const out: Array<{ domain: string; value: string }> = [];
+  const re = /<category\b([^>]*)>([\s\S]*?)<\/category>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(block))) {
+    const domain = decodeEntities((m[1].match(/domain=["']([^"']*)["']/i) ?? [])[1] ?? '').trim();
+    let v = m[2].trim();
+    const cdata = v.match(/^<!\[CDATA\[([\s\S]*?)\]\]>$/);
+    if (cdata) v = cdata[1];
+    v = htmlToText(decodeEntities(v));
+    if (v) out.push({ domain, value: v });
+  }
+  return out;
+}
+
+/** A title that is only a reference code (« SANTE/COM/2026/2223 ») says nothing about the job. */
+export function isReferenceOnly(title: string): boolean {
+  return /^[A-Z0-9][A-Z0-9/._ -]{3,40}$/.test(title.trim()) && /\d/.test(title) && !/\s[a-z]/.test(title);
+}
+
 export function parseRss(xml: string): ListingItem[] {
   const items: ListingItem[] = [];
   const re = /<item\b[^>]*>([\s\S]*?)<\/item>/gi;
@@ -133,16 +160,32 @@ export function parseRss(xml: string): ListingItem[] {
     // <guid> is a fallback only when it is a real URL (isPermaLink="false" guids are opaque ids)
     const guid = decodeEntities(tag(block, 'guid'));
     const link = decodeEntities(tag(block, 'link')) || (/^https?:\/\//i.test(guid) ? guid : '');
-    const title = htmlToText(decodeEntities(tag(block, 'title')));
+    let title = htmlToText(decodeEntities(tag(block, 'title')));
     if (!link || !title) continue;
     const descText = htmlToText(decodeEntities(tag(block, 'description')));
+    const cats = rssCategories(block);
+    const cat = (re2: RegExp) => cats.filter((c) => re2.test(c.domain)).map((c) => c.value);
+    const city = cat(/^(city|location|lieu|ville|country|pays)$/i);
+    const grades = cat(/^grade|grade$/i);
+    const contract = cat(/contract|contrat/i)[0] ?? '';
+    const employer = cat(/institution|agency|employer|organisation|organization|corporate-body/i);
+    const standardTitle = cat(/job title/i)[0] ?? '';
+    let reference = '';
+    if (isReferenceOnly(title)) {
+      reference = title;
+      if (standardTitle) title = standardTitle;
+    }
+    const facts = [grades.length ? `Grade : ${grades.join(' – ')}` : '', contract ? `Contrat : ${contract}` : '', reference ? `Réf. ${reference}` : ''].filter(Boolean).join(' · ');
     items.push({
       url: normalizeUrl(link),
       title,
-      company: companyFromDescription(descText),
-      location: '',
+      company: employer.find((e) => !/directorate|direction/i.test(e)) ?? employer[0] ?? companyFromDescription(descText),
+      location: city.join(', '),
       posted_at: toIsoDate(tag(block, 'pubDate') || tag(block, 'dc:date')),
-      snippet: clip(descText, 400),
+      snippet: clip(facts ? `${facts} — ${descText}` : descText, 400),
+      ...(grades.length ? { grade: grades.join(' – ') } : {}),
+      ...(contract ? { contract } : {}),
+      ...(reference ? { reference } : {}),
     });
   }
   return items;

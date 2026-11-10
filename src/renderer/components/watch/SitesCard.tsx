@@ -11,8 +11,18 @@ const KIND_HELP: Record<WatchSite['kind'], string> = {
   generic: 'Toute autre page de résultats : rendue dans une fenêtre cachée, liens d’offres repérés par heuristique.',
 };
 
-type Draft = Pick<WatchSite, 'name' | 'url' | 'kind' | 'notes'>;
-const EMPTY: Draft = { name: '', url: '', kind: 'generic', notes: '' };
+type Draft = Pick<WatchSite, 'name' | 'url' | 'kind' | 'notes'> & { link_pattern: string; public_sector: boolean };
+const EMPTY: Draft = { name: '', url: '', kind: 'generic', notes: '', link_pattern: '', public_sector: false };
+
+function patternError(p: string): string | null {
+  if (!p.trim()) return null;
+  try {
+    new RegExp(p.trim(), 'i');
+    return null;
+  } catch {
+    return 'Expression régulière invalide';
+  }
+}
 
 function guessKind(url: string): WatchSite['kind'] {
   if (/myworkdayjobs\.com/i.test(url)) return 'workday';
@@ -29,7 +39,7 @@ function truncate(s: string, n: number): string {
 }
 
 function SiteForm({ draft, onChange, onSubmit, onCancel, submitLabel }: { draft: Draft; onChange: (d: Draft) => void; onSubmit: () => void; onCancel: () => void; submitLabel: string }) {
-  const valid = draft.name.trim() && /^https?:\/\//i.test(draft.url.trim());
+  const valid = draft.name.trim() && /^https?:\/\//i.test(draft.url.trim()) && !patternError(draft.link_pattern);
   return (
     <div style={{ padding: '10px 0 4px' }}>
       <div className="grid-2">
@@ -57,6 +67,19 @@ function SiteForm({ draft, onChange, onSubmit, onCancel, submitLabel }: { draft:
         <label>Notes (transmises au tri : statut, conditions, ce qu’il faut vérifier)</label>
         <input value={draft.notes} onChange={(e) => onChange({ ...draft, notes: e.target.value })} placeholder="Ex. : employé de l’État niveau master, ouvert UE" />
       </div>
+      {draft.kind === 'generic' && (
+        <div className="field">
+          <label>Motif des liens d’offres (optionnel, expression régulière)</label>
+          <input value={draft.link_pattern} onChange={(e) => onChange({ ...draft, link_pattern: e.target.value })} placeholder="Ex. : /careers/vacancies/\d+ — vide = liens contenant /job/, /offre, /poste…" spellCheck={false} />
+          <span className="help" style={patternError(draft.link_pattern) ? { color: 'var(--red)' } : undefined}>
+            {patternError(draft.link_pattern) ?? 'Utile quand les liens vers les offres ne contiennent pas « job », « offre » ou « poste ».'}
+          </span>
+        </div>
+      )}
+      <label className="row" style={{ gap: 6, margin: '2px 0 10px', cursor: 'pointer' }}>
+        <input type="checkbox" checked={draft.public_sector} onChange={(e) => onChange({ ...draft, public_sector: e.target.checked })} />
+        <span className="small">Concours / employeur public : relever la date limite, le grade, l’objet et les conditions, et rappeler avant l’échéance</span>
+      </label>
       <div className="row">
         <button className="btn sm primary" disabled={!valid} onClick={onSubmit}>
           {submitLabel}
@@ -97,7 +120,7 @@ export function SitesCard({ sites, findings, busySiteId, running, onSave, onChec
             setDraft(EMPTY);
           }}
           onSubmit={() => {
-            void onSave([...sites, { id: newSiteId(), name: draft.name.trim(), url: draft.url.trim(), kind: draft.kind, notes: draft.notes.trim(), enabled: true, last_checked_at: null, last_error: null, last_count: 0 }]);
+            void onSave([...sites, { id: newSiteId(), name: draft.name.trim(), url: draft.url.trim(), kind: draft.kind, notes: draft.notes.trim(), link_pattern: draft.link_pattern.trim() || undefined, public_sector: draft.public_sector || undefined, enabled: true, last_checked_at: null, last_error: null, last_count: 0 }]);
             setAdding(false);
             setDraft(EMPTY);
           }}
@@ -144,7 +167,7 @@ export function SitesCard({ sites, findings, busySiteId, running, onSave, onChec
                         submitLabel="Enregistrer"
                         onCancel={() => setEditingId(null)}
                         onSubmit={() => {
-                          update(s.id, { name: edit.name.trim(), url: edit.url.trim(), kind: edit.kind, notes: edit.notes.trim() });
+                          update(s.id, { name: edit.name.trim(), url: edit.url.trim(), kind: edit.kind, notes: edit.notes.trim(), link_pattern: edit.link_pattern.trim() || undefined, public_sector: edit.public_sector || undefined });
                           setEditingId(null);
                         }}
                       />
@@ -165,6 +188,11 @@ export function SitesCard({ sites, findings, busySiteId, running, onSave, onChec
                   </td>
                   <td>
                     <span className="chip">{KIND_LABELS[s.kind]}</span>
+                    {s.public_sector && (
+                      <span className="chip accent" title="Concours / employeur public : date limite, grade et objet relevés">
+                        Public
+                      </span>
+                    )}
                   </td>
                   <td className="sub" style={{ whiteSpace: 'nowrap' }}>{s.last_checked_at ? formatDateTime(s.last_checked_at) : 'jamais'}</td>
                   <td className="num">{s.last_checked_at ? s.last_count : '—'}</td>
@@ -183,7 +211,7 @@ export function SitesCard({ sites, findings, busySiteId, running, onSave, onChec
                         title="Modifier"
                         onClick={() => {
                           setEditingId(s.id);
-                          setEdit({ name: s.name, url: s.url, kind: s.kind, notes: s.notes });
+                          setEdit({ name: s.name, url: s.url, kind: s.kind, notes: s.notes, link_pattern: s.link_pattern ?? '', public_sector: !!s.public_sector });
                         }}
                       >
                         <Pencil size={14} />

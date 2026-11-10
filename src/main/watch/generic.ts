@@ -3,6 +3,7 @@
 // user passes it himself once in a visible window sharing the same session (openSiteWindow).
 import { BrowserWindow } from 'electron';
 import { normalizeUrl, type ListingItem } from './adapters';
+import { extractDeadline, extractReference, parseDateLoose } from './dedup';
 
 export const WATCH_PARTITION = 'persist:boussole-watch';
 export const CHALLENGE_MESSAGE = 'Vérification anti-robot : ouvre le site une fois via « Ouvrir dans l’app » puis relance';
@@ -11,20 +12,38 @@ const TOTAL_TIMEOUT_MS = 15_000;
 const SETTLE_MS = 3_000;
 const MAX_LINKS = 150;
 const JOB_LINK_RE = /\/job\/|\/jobs\/|\/offre|\/poste|\/emploi|[?&]jobId=|\/position/i;
+const GENERIC_LINK_TEXT = /^(read more|more|more info|details?|view( job| offer| details)?|apply( now)?|voir( l.offre| le poste| plus)?|en savoir plus|lire la suite|postuler|consulter|stellenangebot anzeigen|mehr( erfahren)?|details anzeigen|>|»)\s*[»>]?$/i;
 const CHALLENGE_RE = /challenge|captcha|Friendly Captcha|vérification|Just a moment/i;
 
 interface PageSnapshot {
   title: string;
   url: string;
   text: string;
-  links: Array<{ href: string; text: string }>;
+  links: Array<{ href: string; text: string; context?: string; time?: string }>;
 }
 
-const SNAPSHOT_SCRIPT = `(() => {
+// For each link, the text of its row / card (table row, list item, article…) and the first <time datetime> in it:
+// listings of competitions put grade, place and deadline next to the title.
+const snapshotScript = (allowExternal: boolean) => `(() => {
+  const ALLOW_EXTERNAL = ${allowExternal ? 'true' : 'false'};
   const origin = location.origin;
+  const clean = (s) => (s || '').trim().replace(/\\s+/g, ' ');
   const links = [...document.querySelectorAll('a[href]')]
-    .map((a) => ({ href: a.href, text: (a.innerText || a.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 160) }))
-    .filter((l) => l.href.startsWith(origin) && l.text.length >= 6);
+    .map((a) => {
+      let row = a.closest('tr, li, article, [class*="card"], [class*="item"], [class*="result"], [class*="views-row"]') || (a.parentElement && a.parentElement.parentElement);
+      // grow to the parent while it still holds a single posting (one heading, at most two distinct links):
+      // the deadline / employer block often sits next to the title block
+      const single = (el) => el.querySelectorAll('h1, h2, h3, h4').length <= 1 && new Set([...el.querySelectorAll('a[href]')].map((x) => x.href)).size <= 2;
+      while (row && row.tagName !== 'TR' && row.parentElement && row.parentElement !== document.body && single(row.parentElement) && (row.parentElement.innerText || '').length <= 2500) row = row.parentElement;
+      // visible text first; collapsed blocks (« more details ») are only in textContent
+      const shownText = row ? clean(row.innerText) : '';
+      const allText = row ? clean(row.textContent) : '';
+      const rowText = allText.length > shownText.length + 20 && allText.length <= 2500 ? allText : shownText || allText;
+      const t = row ? row.querySelector('time[datetime]') : null;
+      return { href: a.href, text: clean(a.innerText || a.textContent).slice(0, 300), context: rowText.length <= 2500 ? rowText.slice(0, 1500) : '', time: t ? t.getAttribute('datetime') || '' : '' };
+    })
+    // other domains only when the site gives its own link pattern (job boards hosted elsewhere)
+    .filter((l) => (l.href.startsWith(origin) || (ALLOW_EXTERNAL && /^https?:/.test(l.href))) && l.text.length >= 3);
   return { title: document.title, url: location.href, text: (document.body ? document.body.innerText : '').slice(0, 20000), links };
 })()`;
 
@@ -84,24 +103,62 @@ export function looksLikeChallenge(snap: PageSnapshot, jobLinks: number): boolea
   return jobLinks === 0 && (CHALLENGE_RE.test(snap.title) || CHALLENGE_RE.test(snap.text.slice(0, 4000)));
 }
 
-export function pickJobLinks(snap: PageSnapshot, listingUrl: string): ListingItem[] {
-  const seen = new Set<string>([normalizeUrl(listingUrl)]);
-  const items: ListingItem[] = [];
-  for (const l of snap.links) {
-    if (!JOB_LINK_RE.test(l.href)) continue;
-    const url = normalizeUrl(l.href);
-    if (!url || seen.has(url)) continue;
-    seen.add(url);
-    items.push({ url, title: l.text, company: '', location: '', posted_at: null, snippet: '' });
-    if (items.length >= MAX_LINKS) break;
+function linkRegex(pattern: string | undefined): RegExp {
+  if (pattern && pattern.trim()) {
+    try {
+      return new RegExp(pattern.trim(), 'i');
+    } catch {
+      /* invalid pattern: default rule */
+    }
   }
+  return JOB_LINK_RE;
+}
+
+export function pickJobLinks(snap: PageSnapshot, listingUrl: string, pattern?: string): ListingItem[] {
+  const re = linkRegex(pattern);
+  const listing = normalizeUrl(listingUrl);
+  const byRow = new Map<string, ListingItem>();
+  for (const l of snap.links) {
+    if (!re.test(l.href)) continue;
+    const url = normalizeUrl(l.href);
+    if (!url || url === listing) continue;
+    const context = (l.context ?? '').trim();
+    // the title link and the « Apply » button of one row point to the same place: one posting, keep the better title.
+    // Several ROWS sharing one link (one notice, several language versions…) stay distinct postings.
+    const rowId = context ? `${url}|${context}` : url;
+    const generic = GENERIC_LINK_TEXT.test(l.text);
+    if (generic && !context) continue;
+    let rest = context && context !== l.text ? context.replace(l.text, ' ').replace(/\s+/g, ' ').trim() : '';
+    // a whole card as link (title + reference + deadline…) or a « Read more » link: the title comes from the card
+    let title = l.text;
+    if (generic) {
+      title = rest.slice(0, 140);
+      rest = rest.slice(140);
+    } else if (title.length > 120) {
+      rest = `${title.slice(120)} ${rest}`.trim();
+      title = title.slice(0, 120).replace(/\s+\S*$/, '') + '…';
+    }
+    if (title.length < 6) continue;
+    const prev = byRow.get(rowId);
+    if (prev && (generic || prev.title.length >= title.length)) continue;
+    const full = `${l.text} ${context}`;
+    const deadline = (l.time ? parseDateLoose(l.time) : null) ?? extractDeadline(full);
+    const reference = extractReference(full);
+    byRow.set(rowId, { url, key: `${url}#${title.toLowerCase()}`, title, company: '', location: '', posted_at: null, snippet: rest.slice(0, 400), ...(deadline ? { deadline } : {}), ...(reference ? { reference } : {}) });
+    if (byRow.size >= MAX_LINKS) break;
+  }
+  const items = [...byRow.values()];
+  // a link that appears once keeps the plain URL as identity (stable across versions of the app)
+  const perUrl = new Map<string, number>();
+  for (const it of items) perUrl.set(it.url, (perUrl.get(it.url) ?? 0) + 1);
+  for (const it of items) if (perUrl.get(it.url) === 1) it.key = it.url;
   return items;
 }
 
 /** Listing of a generic site; `challenge` is true when a human check blocks the page (no job links). */
-export async function fetchGenericListing(url: string): Promise<{ items: ListingItem[]; challenge: boolean }> {
-  const snap = await snapshot(url, SNAPSHOT_SCRIPT);
-  const items = pickJobLinks(snap, url);
+export async function fetchGenericListing(url: string, pattern?: string): Promise<{ items: ListingItem[]; challenge: boolean }> {
+  const snap = await snapshot(url, snapshotScript(!!pattern?.trim()));
+  const items = pickJobLinks(snap, url, pattern);
   return { items, challenge: looksLikeChallenge(snap, items.length) };
 }
 

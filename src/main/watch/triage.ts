@@ -14,6 +14,20 @@ export interface TriageInput {
   location: string;
   posted: string;     // ISO date or ''
   snippet: string;
+  deadline?: string;  // ISO date or '' (stated by the listing)
+  grade?: string;
+  reference?: string;
+  public_sector?: boolean;
+}
+
+/** A posting already known (recent, not a duplicate itself), given to Claude to spot repeats of it. */
+export interface KnownFinding {
+  id: string;
+  site: string;
+  title: string;
+  company: string;
+  deadline: string;
+  reference: string;
 }
 
 export interface TriageDecision {
@@ -26,6 +40,12 @@ export interface TriageDecision {
   title_clean: string;
   company: string;
   location: string;
+  kind: 'offre' | 'concours';
+  deadline: string;            // ISO date or ''
+  grade: string;
+  reference: string;
+  summary: string;
+  duplicate_of: string;        // id of a known posting this one repeats, or ''
 }
 
 export interface TriageResult {
@@ -83,6 +103,12 @@ export function keywordDecision(criteria: WatchCriteria, input: TriageInput): Tr
     title_clean: input.title,
     company: '',
     location: input.location,
+    kind: 'offre',
+    deadline: input.deadline ?? '',
+    grade: input.grade ?? '',
+    reference: input.reference ?? '',
+    summary: '',
+    duplicate_of: '',
   };
 }
 
@@ -116,7 +142,22 @@ function cell(s: string): string {
 }
 
 export function itemsBlock(items: TriageInput[]): string {
-  return items.map((i) => `${i.id} | ${cell(i.site)} | ${cell(i.title)} | ${cell(i.location) || '—'} | ${i.posted || '—'} | ${cell(i.snippet).slice(0, 400) || '—'}`).join('\n');
+  return items
+    .map((i) => {
+      const facts = [i.public_sector ? 'secteur public' : '', i.grade ? `grade ${cell(i.grade)}` : '', i.reference ? `réf. ${cell(i.reference)}` : ''].filter(Boolean).join(', ');
+      return `${i.id} | ${cell(i.site)} | ${cell(i.title)} | ${cell(i.location) || '—'} | ${i.posted || '—'} | ${i.deadline || '—'} | ${facts || '—'} | ${cell(i.snippet).slice(0, 400) || '—'}`;
+    })
+    .join('\n');
+}
+
+export const KNOWN_MAX = 150;
+
+export function knownBlock(known: KnownFinding[]): string {
+  if (!known.length) return '(aucune)';
+  return known
+    .slice(0, KNOWN_MAX)
+    .map((k) => `${k.id} | ${cell(k.site)} | ${cell(k.title)} | ${cell(k.company) || '—'} | ${k.deadline || '—'} | ${cell(k.reference) || '—'}`)
+    .join('\n');
 }
 
 export function profileBlock(profile: string): string {
@@ -126,8 +167,9 @@ export function profileBlock(profile: string): string {
   return `${t.slice(0, TRIAGE_PROFILE_MAX_CHARS)}\n\n[… profil tronqué à ${TRIAGE_PROFILE_MAX_CHARS} caractères]`;
 }
 
-export function buildTriagePrompt(criteria: WatchCriteria, sites: WatchSite[], items: TriageInput[], profile = ''): string {
+export function buildTriagePrompt(criteria: WatchCriteria, sites: WatchSite[], items: TriageInput[], profile = '', known: KnownFinding[] = []): string {
   return fill(template(), {
+    KNOWN: knownBlock(known),
     TODAY: new Date().toISOString().slice(0, 10),
     PROFILE: profileBlock(profile),
     CRITERIA: criteriaBlock(criteria),
@@ -151,7 +193,7 @@ export function isUnavailableError(message: string): boolean {
  * (no tools, Sonnet, 1 $ cap). On an unavailable CLI (no credit, not logged in, binary missing) or any
  * failure of the call, every item of the batch gets the keyword rule and `fallback` is set.
  */
-export async function triageItems(settings: Settings, criteria: WatchCriteria, sites: WatchSite[], inputs: TriageInput[], runDir: string, log: (line: string) => void, profile = ''): Promise<TriageResult> {
+export async function triageItems(settings: Settings, criteria: WatchCriteria, sites: WatchSite[], inputs: TriageInput[], runDir: string, log: (line: string) => void, profile = '', known: KnownFinding[] = []): Promise<TriageResult> {
   const result: TriageResult = { decisions: new Map(), fallback: false, fallback_reason: '', cost_usd: 0 };
   if (!inputs.length) return result;
   const applyFallback = (batch: TriageInput[], why: string) => {
@@ -169,7 +211,7 @@ export async function triageItems(settings: Settings, criteria: WatchCriteria, s
 
   for (let start = 0; start < inputs.length; start += TRIAGE_BATCH) {
     const batch = inputs.slice(start, start + TRIAGE_BATCH);
-    const prompt = buildTriagePrompt(criteria, sites, batch, profile);
+    const prompt = buildTriagePrompt(criteria, sites, batch, profile, known);
     try {
       fs.mkdirSync(runDir, { recursive: true });
       fs.writeFileSync(path.join(runDir, `triage-prompt-${start / TRIAGE_BATCH + 1}.md`), prompt, 'utf8');
@@ -201,7 +243,26 @@ export async function triageItems(settings: Settings, criteria: WatchCriteria, s
         if (d) {
           const fit = Number.isFinite(d.fit) ? Math.max(0, Math.min(100, Math.round(Number(d.fit)))) : null;
           const basis = d.match_basis && ['criteres', 'profil', 'les_deux', 'aucun'].includes(d.match_basis) ? d.match_basis : null;
-          result.decisions.set(i.id, { id: i.id, match: !!d.match, fit, match_basis: d.match ? (basis === 'aucun' ? null : basis) : 'aucun', deferred: false, reason: (d.reason ?? '').trim(), title_clean: (d.title_clean ?? '').trim() || i.title, company: (d.company ?? '').trim(), location: (d.location ?? '').trim() || i.location });
+          const knownIds = new Set(known.map((k) => k.id));
+          const dupOf = typeof d.duplicate_of === 'string' && knownIds.has(d.duplicate_of.trim()) ? d.duplicate_of.trim() : '';
+          const deadline = typeof d.deadline === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.deadline.trim()) ? d.deadline.trim() : i.deadline ?? '';
+          result.decisions.set(i.id, {
+            id: i.id,
+            match: !!d.match && !dupOf,
+            fit,
+            match_basis: d.match && !dupOf ? (basis === 'aucun' ? null : basis) : 'aucun',
+            deferred: false,
+            reason: (d.reason ?? '').trim(),
+            title_clean: (d.title_clean ?? '').trim() || i.title,
+            company: (d.company ?? '').trim(),
+            location: (d.location ?? '').trim() || i.location,
+            kind: d.kind === 'concours' ? 'concours' : 'offre',
+            deadline,
+            grade: (d.grade ?? '').trim() || i.grade || '',
+            reference: (d.reference ?? '').trim() || i.reference || '',
+            summary: (d.summary ?? '').trim(),
+            duplicate_of: dupOf,
+          });
         } else {
           missing++;
           result.decisions.set(i.id, keywordDecision(criteria, i));

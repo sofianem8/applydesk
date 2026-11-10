@@ -19,6 +19,7 @@ export function CriteriaCard({ criteria, onSave }: { criteria: WatchCriteria; on
   const [include, setInclude] = useState(criteria.keywords_include.join(', '));
   const [exclude, setExclude] = useState(criteria.keywords_exclude.join(', '));
   const [locations, setLocations] = useState(criteria.locations.join(', '));
+  const [reminders, setReminders] = useState((criteria.reminder_days ?? [7, 2]).join(', '));
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -28,6 +29,7 @@ export function CriteriaCard({ criteria, onSave }: { criteria: WatchCriteria; on
     setInclude(criteria.keywords_include.join(', '));
     setExclude(criteria.keywords_exclude.join(', '));
     setLocations(criteria.locations.join(', '));
+    setReminders((criteria.reminder_days ?? [7, 2]).join(', '));
   }, [criteria, dirty]);
 
   const set = <K extends keyof WatchCriteria>(k: K, v: WatchCriteria[K]) => {
@@ -45,6 +47,7 @@ export function CriteriaCard({ criteria, onSave }: { criteria: WatchCriteria; on
         locations: toList(locations),
         min_score: Math.min(90, Math.max(40, Math.round(c.min_score))),
         max_auto_per_day: Math.max(0, Math.round(c.max_auto_per_day)),
+        reminder_days: [...new Set(reminders.split(/[,;\s]+/).map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 90))].sort((a, b) => b - a),
         schedule_hours: [...new Set(c.schedule_hours ?? [])].sort((a, b) => a - b),
       });
       setDirty(false);
@@ -169,6 +172,18 @@ export function CriteriaCard({ criteria, onSave }: { criteria: WatchCriteria; on
           <input type="number" min={0} max={50} value={c.max_auto_per_day} onChange={(e) => set('max_auto_per_day', Number(e.target.value))} />
           <span className="help">Garde-fou de coût : au-delà, les correspondances attendent le lendemain.</span>
         </div>
+        <div className="field">
+          <label>Rappels avant la date limite (jours)</label>
+          <input
+            value={reminders}
+            onChange={(e) => {
+              setReminders(e.target.value);
+              setDirty(true);
+            }}
+            placeholder="7, 2"
+          />
+          <span className="help">Notification quand une offre retenue (non ignorée, candidature pas encore envoyée) arrive à J-n de sa date limite. Vide = aucun rappel.</span>
+        </div>
       </div>
       {(c.schedule_mode ?? 'times') === 'times' && (
         <div className="field">
@@ -200,7 +215,7 @@ export function CriteriaCard({ criteria, onSave }: { criteria: WatchCriteria; on
         </div>
       )}
       <Callout kind="info">
-        Coût indicatif : tri des nouvelles offres (Sonnet, sans outil) quelques centimes par vérification ; chaque évaluation ≈ 1–2 $ ; chaque dossier ≈ 2–4 $ avec la clé API, ou décompté du quota de l’abonnement. Garde-fous : rien ne tourne tout seul avant ta première vérification à la main ; les offres déjà en ligne au premier passage sur un site sont enregistrées sans tri ; seules les correspondances publiées depuis moins de 30 jours (ou sans date) sont évaluées automatiquement, les plus anciennes attendent ton clic ; plafond quotidien de {c.max_auto_per_day} évaluation(s) (un échec ne compte pas). Avec les deux cases cochées, l’app lance seule ces évaluations et les dossiers correspondants tant qu’elle est ouverte ; décoche-les pour ne rien dépenser sans ton accord.
+        Coût indicatif : tri des nouvelles offres (Sonnet, sans outil) quelques centimes par vérification, plus la lecture de la page des offres retenues (objet, conditions, date limite ; quelques centimes) ; chaque évaluation ≈ 1–2 $ ; chaque dossier ≈ 2–4 $ avec la clé API, ou décompté du quota de l’abonnement. Garde-fous : rien ne tourne tout seul avant ta première vérification à la main ; les offres déjà en ligne au premier passage sur un site sont enregistrées sans tri ; seules les correspondances publiées depuis moins de 30 jours (ou sans date) sont évaluées automatiquement, les plus anciennes attendent ton clic ; plafond quotidien de {c.max_auto_per_day} évaluation(s) (un échec ne compte pas). Avec les deux cases cochées, l’app lance seule ces évaluations et les dossiers correspondants tant qu’elle est ouverte ; décoche-les pour ne rien dépenser sans ton accord.
       </Callout>
     </Card>
   );

@@ -9,7 +9,9 @@ import { composeProfile } from '../profile';
 import { getJob, getSettings, getWatch, newId, runsDir, setWatch, upsertJob } from '../store';
 import { fetchDetailPlain, fetchListingPlain, normalizeUrl, type ListingItem } from './adapters';
 import { CHALLENGE_MESSAGE, fetchGenericDetail, fetchGenericListing, openSiteWindow } from './generic';
-import { excludedBy, isUnavailableError, triageItems, type TriageInput, type TriageResult } from './triage';
+import { excludedBy, isUnavailableError, triageItems, type KnownFinding, type TriageInput, type TriageResult } from './triage';
+import { daysUntil, extractDeadline, extractReference, findDuplicate } from './dedup';
+import { detailsFor, type DetailsInput } from './details';
 
 const LOG_MAX = 100;
 const SCHEDULER_TICK_MS = 60 * 1000;
@@ -18,6 +20,11 @@ const MIN_POSTING_CHARS = 120;
 const AUTO_MAX_AGE_DAYS = 30;
 const OLD_POSTING_SUFFIX = ' (ancienne offre : évaluer à la main)';
 const FIRST_PASS_REASON = 'première indexation';
+const KNOWN_MAX_AGE_DAYS = 120;
+const DETAILS_MAX_PER_RUN = 12;
+const NOTIFY_LIST_MAX = 3;
+/** Job statuses after which deadline reminders stop (the user applied or gave up). */
+const DONE_JOB_STATUSES = new Set(['envoye', 'entretien', 'offre', 'refus', 'abandonne']);
 
 let running = false;
 let currentWin: BrowserWindow | null = null;
@@ -95,7 +102,7 @@ function errMsg(e: unknown): string {
 // ---------------------------------------------------------------------------------------------- fetching
 
 async function fetchListing(site: WatchSite): Promise<{ items: ListingItem[]; challenge: boolean }> {
-  if (site.kind === 'generic') return fetchGenericListing(site.url);
+  if (site.kind === 'generic') return fetchGenericListing(site.url, site.link_pattern);
   return { items: await fetchListingPlain(site.kind, site.url), challenge: false };
 }
 
@@ -140,49 +147,71 @@ async function checkSite(site: WatchSite, summary: WatchRunSummary, toTriage: Ar
       summary.errors.push(`${site.name} : ${CHALLENGE_MESSAGE}`);
       return;
     }
-    const known = new Set(getWatch().findings.map((f) => normalizeUrl(f.url)));
+    const all = getWatch().findings;
+    const known = new Set(all.map((f) => f.key ?? normalizeUrl(f.url)));
     // First pass on a site: the postings already online are triaged too (so the ones that fit the profile are
     // highlighted), but flagged `backlog`: never evaluated automatically, the user decides.
     const firstPass = site.last_checked_at === null;
     const fresh: WatchFinding[] = [];
+    const alsoOn: Array<{ id: string; site_id: string; url: string }> = [];
+    let dupCount = 0;
     for (const it of items) {
       const url = normalizeUrl(it.url);
-      if (!url || known.has(url)) continue;
-      known.add(url);
-      const excluded = excludedBy(criteria, it.title);
+      const key = it.key ?? url;
+      if (!url || known.has(key)) continue;
+      known.add(key);
+      const reference = it.reference || extractReference(`${it.title}\n${it.snippet}`);
+      const deadline = it.deadline ?? extractDeadline(it.snippet);
+      // the same posting already seen elsewhere (other site, other language, re-listing): recorded, hidden, not triaged
+      const dup = findDuplicate({ key, site_id: site.id, title: it.title, company: it.company || site.name, reference, deadline, posted_at: it.posted_at }, [...fresh, ...all]);
+      const excluded = dup ? null : excludedBy(criteria, it.title);
       const f: WatchFinding = {
         ...(firstPass ? { backlog: true } : {}),
         id: newId(),
         site_id: site.id,
         url,
+        key,
         title: it.title,
         company: it.company || site.name,
         location: it.location,
         posted_at: it.posted_at,
         first_seen_at: new Date().toISOString(),
         snippet: it.snippet,
-        decision: excluded ? 'no_match' : 'unknown',
-        decision_reason: excluded ? `exclu par mot-clé : ${excluded}` : '',
-        status: excluded ? 'ignored' : 'new',
+        ...(site.public_sector ? { kind: /concours|competition|s[ée]lection|reserve list|liste de r[ée]serve|epso/i.test(`${it.title} ${site.name}`) ? ('concours' as const) : ('offre' as const) } : {}),
+        deadline,
+        ...(it.grade ? { grade: it.grade } : {}),
+        ...(it.contract ? { contract: it.contract } : {}),
+        ...(reference ? { reference } : {}),
+        decision: dup || excluded ? 'no_match' : 'unknown',
+        decision_reason: dup ? `doublon de « ${dup.title} »` : excluded ? `exclu par mot-clé : ${excluded}` : '',
+        duplicate_of: dup ? dup.id : null,
+        status: dup || excluded ? 'ignored' : 'new',
         job_id: null,
         score: null,
         error: null,
       };
       fresh.push(f);
-      if (!excluded) toTriage.push({ finding: f, site });
+      if (dup) {
+        dupCount++;
+        alsoOn.push({ id: dup.id, site_id: site.id, url });
+      } else if (!excluded) toTriage.push({ finding: f, site });
     }
     mutate((w) => {
-      w.findings = [...fresh, ...w.findings];
+      w.findings = [...fresh, ...w.findings].map((f) => {
+        const extra = alsoOn.filter((x) => x.id === f.id).map(({ site_id, url }) => ({ site_id, url }));
+        return extra.length ? { ...f, also_on: [...(f.also_on ?? []), ...extra] } : f;
+      });
       w.sites = w.sites.map((s) => (s.id === site.id ? { ...s, last_checked_at: new Date().toISOString(), last_error: null, last_count: items.length } : s));
     });
     summary.checked++;
-    const excludedCount = fresh.filter((f) => f.status === 'ignored').length;
+    const excludedCount = fresh.filter((f) => f.status === 'ignored' && !f.duplicate_of).length;
+    const dupNote = dupCount ? `, ${dupCount} doublon(s) masqué(s)` : '';
     if (firstPass) {
-      addLog(`${site.name} : première indexation, ${fresh.length} offre(s) déjà en ligne, triées sans évaluation automatique${excludedCount ? ` (${excludedCount} exclue(s) par mot-clé)` : ''}`);
+      addLog(`${site.name} : première indexation, ${fresh.length - dupCount} offre(s) déjà en ligne, triées sans évaluation automatique${excludedCount ? ` (${excludedCount} exclue(s) par mot-clé)` : ''}${dupNote}`);
       return;
     }
-    summary.new_items += fresh.length;
-    addLog(`${site.name} : ${items.length} offre(s), ${fresh.length} nouvelle(s)${excludedCount ? `, ${excludedCount} exclue(s) par mot-clé` : ''}`);
+    summary.new_items += fresh.length - dupCount;
+    addLog(`${site.name} : ${items.length} offre(s), ${fresh.length - dupCount} nouvelle(s)${excludedCount ? `, ${excludedCount} exclue(s) par mot-clé` : ''}${dupNote}`);
   } catch (e) {
     const msg = errMsg(e);
     patchSite(site.id, { last_checked_at: new Date().toISOString(), last_error: msg });
@@ -194,7 +223,15 @@ async function checkSite(site: WatchSite, summary: WatchRunSummary, toTriage: Ar
 async function triageNew(toTriage: Array<{ finding: WatchFinding; site: WatchSite }>, summary: WatchRunSummary, runDir: string): Promise<TriageResult | null> {
   if (!toTriage.length) return null;
   const w = getWatch();
-  const inputs: TriageInput[] = toTriage.map(({ finding, site }) => ({ id: finding.id, site: site.name, title: finding.title, location: finding.location, posted: finding.posted_at ?? '', snippet: finding.snippet }));
+  const inputs: TriageInput[] = toTriage.map(({ finding, site }) => ({ id: finding.id, site: site.name, title: finding.title, location: finding.location, posted: finding.posted_at ?? '', snippet: finding.snippet, deadline: finding.deadline ?? '', grade: finding.grade ?? '', reference: finding.reference ?? '', public_sector: !!site.public_sector }));
+  // recent postings already triaged (not duplicates themselves): Claude spots the same posting under another title / language
+  const triaging = new Set(inputs.map((i) => i.id));
+  const siteNames = new Map(w.sites.map((s) => [s.id, s.name]));
+  const known: KnownFinding[] = w.findings
+    .filter((f) => !triaging.has(f.id) && !f.duplicate_of && f.decision !== 'unknown' && !/^exclu par mot-cl/.test(f.decision_reason) && Date.now() - new Date(f.first_seen_at).getTime() < KNOWN_MAX_AGE_DAYS * 86_400_000)
+    .sort((a, b) => Number(b.decision === 'match') - Number(a.decision === 'match') || b.first_seen_at.localeCompare(a.first_seen_at))
+    .slice(0, 150)
+    .map((f) => ({ id: f.id, site: siteNames.get(f.site_id) ?? '', title: f.title, company: f.company, deadline: f.deadline ?? '', reference: f.reference ?? '' }));
   addLog(`Tri de ${inputs.length} offre(s) (recherche + compatibilité avec le profil)…`);
   let profile = '';
   try {
@@ -203,14 +240,21 @@ async function triageNew(toTriage: Array<{ finding: WatchFinding; site: WatchSit
     /* no profile: the triage falls back on the search criteria */
   }
   if (!profile.trim()) addLog('Aucun profil disponible : le tri ne juge que la recherche (renseigne le profil pour repérer les offres compatibles hors mots-clés).');
-  const res = await triageItems(getSettings(), w.criteria, w.sites, inputs, runDir, addLog, profile);
+  const res = await triageItems(getSettings(), w.criteria, w.sites, inputs, runDir, addLog, profile, known);
   let matches = 0;
   let profileOnly = 0;
   let deferred = 0;
+  let dups = 0;
   mutate((st) => {
+    const extraSources = new Map<string, Array<{ site_id: string; url: string }>>();
     st.findings = st.findings.map((f) => {
       const d = res.decisions.get(f.id);
       if (!d) return f;
+      if (d.duplicate_of && d.duplicate_of !== f.id) {
+        dups++;
+        extraSources.set(d.duplicate_of, [...(extraSources.get(d.duplicate_of) ?? []), { site_id: f.site_id, url: f.url }]);
+        return { ...f, decision: 'no_match', decision_reason: d.reason || 'doublon', duplicate_of: d.duplicate_of, fit: d.fit, match_basis: 'aucun', status: 'ignored' };
+      }
       if (d.deferred) {
         // keyword rule without a hit: not ruled out, Claude will judge it against the profile on the next run
         deferred++;
@@ -229,14 +273,140 @@ async function triageNew(toTriage: Array<{ finding: WatchFinding; site: WatchSit
         fit: d.fit,
         match_basis: d.match_basis,
         status: d.match ? (st.criteria.auto_evaluate && !old && !f.backlog ? 'queued' : 'new') : 'ignored',
+        kind: f.kind === 'concours' || d.kind === 'concours' ? 'concours' : f.kind,
+        deadline: f.deadline || d.deadline || null,
+        grade: f.grade || d.grade || undefined,
+        reference: f.reference || d.reference || undefined,
+        summary: d.summary || f.summary,
       };
     });
+    if (extraSources.size) st.findings = st.findings.map((f) => (extraSources.has(f.id) ? { ...f, also_on: [...(f.also_on ?? []), ...extraSources.get(f.id)!] } : f));
   });
   summary.matches += matches;
   addLog(
-    `Tri terminé : ${matches} correspondance(s) sur ${inputs.length}${profileOnly ? `, dont ${profileOnly} repérée(s) grâce au profil (hors mots-clés)` : ''}${deferred ? `, ${deferred} en attente du tri par Claude` : ''}${res.fallback ? ' (règle des mots-clés)' : res.cost_usd ? ` (${res.cost_usd.toFixed(2)} $)` : ''}`,
+    `Tri terminé : ${matches} correspondance(s) sur ${inputs.length}${profileOnly ? `, dont ${profileOnly} repérée(s) grâce au profil (hors mots-clés)` : ''}${deferred ? `, ${deferred} en attente du tri par Claude` : ''}${dups ? `, ${dups} doublon(s) masqué(s)` : ''}${res.fallback ? ' (règle des mots-clés)' : res.cost_usd ? ` (${res.cost_usd.toFixed(2)} $)` : ''}`,
   );
   return res;
+}
+
+function frDate(isoDate: string): string {
+  const [y, m, d] = isoDate.slice(0, 10).split('-');
+  return `${d}/${m}/${y}`;
+}
+
+function deadlineLabel(f: WatchFinding): string {
+  if (!f.deadline) return '';
+  const n = daysUntil(f.deadline);
+  return n == null ? '' : n < 0 ? ` (clos le ${frDate(f.deadline)})` : ` · date limite ${frDate(f.deadline)}${n <= 14 ? ` (J-${n})` : ''}`;
+}
+
+function visibleMatch(f: WatchFinding): boolean {
+  return f.decision === 'match' && !f.duplicate_of && f.status !== 'ignored';
+}
+
+/** Reads the page of the new matches (competitions first, then best fits) to fill subject, conditions and deadline. */
+async function enrichMatches(runDir: string): Promise<void> {
+  const w = getWatch();
+  const sites = new Map(w.sites.map((s) => [s.id, s]));
+  const todo = w.findings
+    .filter((f) => visibleMatch(f) && !f.details_at && (f.deadline == null || daysUntil(f.deadline)! >= 0))
+    .sort((a, b) => Number(!!sites.get(b.site_id)?.public_sector) - Number(!!sites.get(a.site_id)?.public_sector) || (b.fit ?? -1) - (a.fit ?? -1))
+    .slice(0, DETAILS_MAX_PER_RUN);
+  if (!todo.length) return;
+  addLog(`Lecture de ${todo.length} offre(s) retenue(s) : objet, conditions, date limite…`);
+  const inputs: DetailsInput[] = [];
+  for (const f of todo) {
+    try {
+      const text = await fetchPostingText(sites.get(f.site_id), f);
+      inputs.push({ id: f.id, site: sites.get(f.site_id)?.name ?? '', title: f.title, company: f.company, text });
+    } catch (e) {
+      patchFinding(f.id, { details_at: new Date().toISOString() });
+      addLog(`Page illisible pour « ${f.title} » : ${errMsg(e)}`);
+    }
+  }
+  if (!inputs.length) return;
+  const res = await detailsFor(getSettings(), inputs, runDir, addLog);
+  const now = new Date().toISOString();
+  mutate((st) => {
+    st.findings = st.findings.map((f) => {
+      const d = res.details.get(f.id);
+      if (!d) return f;
+      return {
+        ...f,
+        details_at: now,
+        kind: d.kind || f.kind,
+        deadline: d.deadline || f.deadline || null,
+        grade: d.grade || f.grade,
+        contract: d.contract || f.contract,
+        reference: f.reference || d.reference || undefined,
+        company: f.company && f.company !== sites.get(f.site_id)?.name ? f.company : d.organisation || f.company,
+        summary: d.summary || f.summary,
+        conditions: d.conditions || f.conditions,
+      };
+    });
+  });
+  // a reference / deadline read on the page can reveal that two findings are the same posting
+  mutate((st) => {
+    for (const f of st.findings) {
+      if (!res.details.has(f.id) || f.duplicate_of) continue;
+      const dup = findDuplicate({ key: f.key ?? f.url, site_id: f.site_id, title: f.title, company: f.company, reference: f.reference ?? '', deadline: f.deadline ?? null, posted_at: f.posted_at }, st.findings.filter((x) => x.id !== f.id && x.first_seen_at <= f.first_seen_at));
+      if (!dup) continue;
+      f.duplicate_of = dup.id;
+      f.status = f.job_id ? f.status : 'ignored';
+      f.decision_reason = `doublon de « ${dup.title} »`;
+      dup.also_on = [...(dup.also_on ?? []), { site_id: f.site_id, url: f.url }];
+    }
+  });
+  addLog(`Détails lus pour ${inputs.length} offre(s)${res.claude ? (res.cost_usd ? ` (${res.cost_usd.toFixed(2)} $)` : '') : ' (date limite tirée du texte, sans Claude)'}`);
+}
+
+/** One notification for the matches not announced yet: what it is, where, until when. */
+function notifyNewMatches(): void {
+  const fresh = getWatch().findings.filter((f) => visibleMatch(f) && !f.notified_at && (f.deadline == null || (daysUntil(f.deadline) ?? 0) >= 0));
+  if (!fresh.length) return;
+  const label = (f: WatchFinding) => `${f.kind === 'concours' ? 'Concours : ' : ''}${f.title}${f.grade ? ` (${f.grade})` : ''} — ${f.company}${deadlineLabel(f)}`;
+  if (fresh.length === 1) {
+    const f = fresh[0];
+    notify(`${label(f)}${f.summary ? `\n${f.summary}` : ''}`);
+  } else {
+    const sorted = [...fresh].sort((a, b) => (a.deadline ?? '9999').localeCompare(b.deadline ?? '9999'));
+    notify(`${fresh.length} offres / concours correspondent à ton profil :\n${sorted.slice(0, NOTIFY_LIST_MAX).map(label).join('\n')}${fresh.length > NOTIFY_LIST_MAX ? '\n…' : ''}`);
+  }
+  const ids = new Set(fresh.map((f) => f.id));
+  const now = new Date().toISOString();
+  mutate((w) => {
+    w.findings = w.findings.map((f) => (ids.has(f.id) ? { ...f, notified_at: now } : f));
+  });
+}
+
+/** Reminders before the application deadline of the matches still open (not ignored, not applied). */
+export function deadlineReminders(): void {
+  const w = getWatch();
+  const days = [...new Set((w.criteria.reminder_days ?? []).filter((n) => Number.isFinite(n) && n >= 0))].sort((a, b) => b - a);
+  if (!days.length) return;
+  const due: Array<{ f: WatchFinding; left: number; marks: number[] }> = [];
+  for (const f of w.findings) {
+    if (!visibleMatch(f) || !f.deadline) continue;
+    const left = daysUntil(f.deadline);
+    if (left == null || left < 0) continue;
+    if (f.job_id) {
+      try {
+        if (DONE_JOB_STATUSES.has(getJob(f.job_id).status)) continue;
+      } catch {
+        /* job deleted: keep reminding */
+      }
+    }
+    const sent = f.reminders_sent ?? [];
+    const reached = days.filter((d) => left <= d && !sent.includes(d));
+    if (reached.length) due.push({ f, left, marks: reached });
+  }
+  if (!due.length) return;
+  for (const { f, left } of due) notify(`Rappel J-${left} : ${f.kind === 'concours' ? 'concours ' : ''}« ${f.title} » — ${f.company}, date limite ${frDate(f.deadline!)}`);
+  const marks = new Map(due.map((d) => [d.f.id, d.marks]));
+  mutate((st) => {
+    st.findings = st.findings.map((f) => (marks.has(f.id) ? { ...f, reminders_sent: [...(f.reminders_sent ?? []), ...marks.get(f.id)!] } : f));
+  });
+  addLog(`${due.length} rappel(s) de date limite envoyé(s)`);
 }
 
 function autoAllowed(): boolean {
@@ -371,8 +541,17 @@ export async function runWatch(win: BrowserWindow | null, siteId?: string): Prom
       addLog(`Tri impossible : ${msg}`);
       summary.errors.push(`Tri : ${msg}`);
     }
+    if (!claudeDown) {
+      try {
+        await enrichMatches(runDir);
+      } catch (e) {
+        addLog(`Lecture des détails impossible : ${errMsg(e)}`);
+      }
+    }
+    notifyNewMatches();
     if (claudeDown) addLog('Claude indisponible : aucune évaluation lancée sur les correspondances issues de la règle des mots-clés ; elles attendent la prochaine vérification.');
     else await processQueued(summary);
+    deadlineReminders();
     if (!siteId) {
       mutate((w) => {
         w.last_run_at = new Date().toISOString();
@@ -443,9 +622,14 @@ export function startWatchScheduler(getWin: () => BrowserWindow | null): void {
     openSiteWindow(site.url, site.name);
   });
   const launchedAt = Date.now();
+  let lastReminderCheck = 0;
   const tick = async () => {
     try {
       if (running) return;
+      if (Date.now() - lastReminderCheck > 3600 * 1000) {
+        lastReminderCheck = Date.now();
+        deadlineReminders();
+      }
       const w = getWatch();
       if (!dueNow(w, launchedAt)) return;
       await runWatch(getWin());

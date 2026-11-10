@@ -335,7 +335,7 @@ export const WATCH_TRIAGE_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['id', 'match', 'fit', 'match_basis', 'reason', 'title_clean', 'company', 'location'],
+        required: ['id', 'match', 'fit', 'match_basis', 'reason', 'title_clean', 'company', 'location', 'kind', 'deadline', 'grade', 'reference', 'summary', 'duplicate_of'],
         properties: {
           id: str,
           match: { type: 'boolean' },
@@ -345,6 +345,40 @@ export const WATCH_TRIAGE_SCHEMA = {
           title_clean: str,
           company: str,
           location: str,
+          kind: { type: 'string', enum: ['offre', 'concours'] },
+          deadline: str,      // YYYY-MM-DD or ''
+          grade: str,
+          reference: str,
+          summary: str,
+          duplicate_of: str,  // id from <known> or ''
+        },
+      },
+    },
+  },
+} as const;
+
+// Output contract of the details pass of the watch: what a matched posting / competition is about, read on its page.
+export const WATCH_DETAILS_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['items'],
+  properties: {
+    items: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'kind', 'deadline', 'grade', 'contract', 'organisation', 'reference', 'summary', 'conditions'],
+        properties: {
+          id: str,
+          kind: { type: 'string', enum: ['offre', 'concours'] },
+          deadline: str,      // YYYY-MM-DD or ''
+          grade: str,
+          contract: str,
+          organisation: str,
+          reference: str,
+          summary: str,
+          conditions: str,
         },
       },
     },

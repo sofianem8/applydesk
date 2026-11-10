@@ -48,6 +48,7 @@ export const DEFAULT_WATCH: WatchState = {
     schedule_hours: [8, 10, 12, 14, 16, 18, 20],
     interval_hours: 6,
     max_auto_per_day: 6,
+    reminder_days: [7, 2],
   },
   findings: [],
   last_run_at: null,
@@ -80,7 +81,8 @@ export function loadState(): AppState {
         ...(w ?? {}),
         criteria: { ...DEFAULT_WATCH.criteria, ...(w?.criteria ?? {}) },
         sites: Array.isArray(w?.sites) ? w!.sites : DEFAULT_WATCH.sites,
-        findings: Array.isArray(w?.findings) ? w!.findings : [],
+        // findings recorded before the deadline / details features: already announced, and only the recent ones get their page read
+        findings: Array.isArray(w?.findings) ? w!.findings.map((f) => (f.key === undefined && f.notified_at === undefined ? { ...f, notified_at: f.first_seen_at, details_at: Date.now() - new Date(f.first_seen_at).getTime() > 30 * 86_400_000 ? f.first_seen_at : null } : f)) : [],
         log: Array.isArray(w?.log) ? w!.log : [],
         running: false, // a check never survives a restart
       },

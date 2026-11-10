@@ -1,0 +1,181 @@
+// Pure helpers for the watch: loose date parsing, application-deadline extraction and duplicate detection
+// across sites (same competition on the EU portal and on the institution's site, FR / EN versions…).
+// No Electron, no I/O: testable with plain Node.
+import type { WatchFinding } from '@shared/types';
+
+// ---------------------------------------------------------------------------------------------- dates
+
+const MONTHS: Record<string, number> = {
+  jan: 1, janv: 1, january: 1, janvier: 1,
+  feb: 2, fev: 2, fevr: 2, february: 2, fevrier: 2,
+  mar: 3, march: 3, mars: 3,
+  apr: 4, avr: 4, april: 4, avril: 4,
+  may: 5, mai: 5,
+  jun: 6, june: 6, juin: 6,
+  jul: 7, juil: 7, july: 7, juillet: 7,
+  aug: 8, aou: 8, august: 8, aout: 8,
+  sep: 9, sept: 9, september: 9, septembre: 9,
+  oct: 10, october: 10, octobre: 10,
+  nov: 11, november: 11, novembre: 11,
+  dec: 12, december: 12, decembre: 12,
+};
+
+function fold(s: string): string {
+  return (s ?? '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '');
+}
+
+function iso(y: number, m: number, d: number): string | null {
+  if (y < 100) y += 2000;
+  if (m < 1 || m > 12 || d < 1 || d > 31 || y < 2000 || y > 2100) return null;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCMonth() !== m - 1) return null;
+  return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+const MONTH_RE = '(jan(?:vier|uary|v)?|f[eé]v(?:rier|r)?|feb(?:ruary)?|mar(?:s|ch)?|avr(?:il)?|apr(?:il)?|mai|may|juin|june?|juil(?:let)?|july?|ao[uû]t?|aug(?:ust)?|sept?(?:embre|ember)?|oct(?:obre|ober)?|nov(?:embre|ember)?|d[eé]c(?:embre|ember)?)\\.?';
+const DATE_PATTERNS: Array<{ re: RegExp; parse: (m: RegExpExecArray) => string | null }> = [
+  { re: /(?<!\d)(20\d{2})-(\d{2})-(\d{2})/, parse: (m) => iso(+m[1], +m[2], +m[3]) },
+  { re: /(?<!\d)(\d{1,2})[/.-](\d{1,2})[/.-](20\d{2}|\d{2})(?!\d)/, parse: (m) => iso(+m[3], +m[2], +m[1]) },
+  { re: new RegExp(`\\b(\\d{1,2})(?:er|st|nd|rd|th)?\\s+${MONTH_RE}\\s+(20\\d{2})\\b`, 'i'), parse: (m) => iso(+m[3], monthOf(m[2]), +m[1]) },
+  { re: new RegExp(`\\b${MONTH_RE}\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(20\\d{2})\\b`, 'i'), parse: (m) => iso(+m[3], monthOf(m[1]), +m[2]) },
+];
+
+function monthOf(word: string): number {
+  const w = fold(word).replace(/\.$/, '');
+  if (MONTHS[w]) return MONTHS[w];
+  for (const len of [5, 4, 3]) if (MONTHS[w.slice(0, len)]) return MONTHS[w.slice(0, len)];
+  return 0;
+}
+
+/** First date found in the text, as YYYY-MM-DD (ISO, dd/mm/yyyy, « 25 novembre 2026 », « November 25, 2026 »…). */
+export function parseDateLoose(text: string): string | null {
+  let best: { at: number; value: string } | null = null;
+  for (const p of DATE_PATTERNS) {
+    const m = p.re.exec(text ?? '');
+    if (!m) continue;
+    const value = p.parse(m);
+    if (value && (!best || m.index < best.at)) best = { at: m.index, value };
+  }
+  return best?.value ?? null;
+}
+
+const DEADLINE_KEYWORDS =
+  /(deadline|closing date|date limite|date de cl[oô]ture|cl[oô]ture des (?:inscriptions|candidatures)|expiration|expiry date|apply by|apply before|applications?\s+(?:must|should|will)\s+be\s+(?:submitted|received)\s+(?:by|before)|registration (?:deadline|closes)|candidatures?[^.\n]{0,60}?(?:avant|jusqu.au|au plus tard)|inscriptions?[^.\n]{0,40}?(?:avant|jusqu.au)|jusqu.au|au plus tard le|date d.?[eé]ch[eé]ance)/gi;
+
+/** Application deadline stated in a text (a date that follows a deadline keyword within ~90 characters). */
+export function extractDeadline(text: string): string | null {
+  const t = text ?? '';
+  DEADLINE_KEYWORDS.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = DEADLINE_KEYWORDS.exec(t))) {
+    const d = parseDateLoose(t.slice(m.index, m.index + m[0].length + 90));
+    if (d) return d;
+  }
+  return null;
+}
+
+/** Whole days from today (local) to an ISO date; negative when past. */
+export function daysUntil(isoDate: string | null | undefined, now = new Date()): number | null {
+  if (!isoDate || !/^\d{4}-\d{2}-\d{2}/.test(isoDate)) return null;
+  const [y, m, d] = isoDate.slice(0, 10).split('-').map(Number);
+  const target = new Date(y, m - 1, d).getTime();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  return Math.round((target - today) / 86_400_000);
+}
+
+// ---------------------------------------------------------------------------------------------- references
+
+/** Reference of a notice found in a title or a snippet (EPSO/AD/412/26, SANTE/COM/2026/2223, Réf. : 12345…), normalised. */
+export function extractReference(text: string): string {
+  const t = text ?? '';
+  const slash = t.match(/\b[A-Z][A-Z0-9]{1,11}(?:\s?\/\s?[A-Z0-9-]{1,12}){2,5}\b/);
+  if (slash) return normRef(slash[0]);
+  const labelled = t.match(/\b(?:r[ée]f(?:[ée]rence)?|ref(?:erence)?|vacancy (?:notice )?(?:no|n°|number)|avis n°)\.?\s*(?:n°|no\.?|nr\.?)?\s*[:#]?\s*([A-Z0-9][A-Z0-9/._-]{3,30})/i);
+  return labelled && /\d/.test(labelled[1]) ? normRef(labelled[1]) : '';
+}
+
+export function normRef(s: string): string {
+  return (s ?? '').toUpperCase().replace(/\s+/g, '').replace(/[._-]+$/, '');
+}
+
+// ---------------------------------------------------------------------------------------------- duplicates
+
+const STOP = new Set(
+  'a an and at au aux avec by d de des du en et for h f m x d mfd fh hf mfx in l la le les of on or ou par pour sur the to un une with within dans chez cdi cdd full time temps plein part partiel'.split(' '),
+);
+
+/** Meaningful words of a title (accents, punctuation, gender marks and stop words removed). */
+export function titleTokens(title: string): Set<string> {
+  const t = fold(title)
+    .replace(/\((?:m|f|h|x|d)(?:\s*\/\s*(?:m|f|h|x|d))+\)/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ');
+  return new Set(t.split(' ').filter((w) => w.length >= 2 && !STOP.has(w)));
+}
+
+export function jaccard(a: Set<string>, b: Set<string>): number {
+  if (!a.size || !b.size) return 0;
+  let inter = 0;
+  for (const x of a) if (b.has(x)) inter++;
+  return inter / (a.size + b.size - inter);
+}
+
+export interface DupCandidate {
+  key: string;
+  site_id: string;
+  title: string;
+  company: string;
+  reference: string;
+  deadline: string | null;
+  posted_at: string | null;
+}
+
+const DUP_TITLE_MIN = 0.85;
+const DUP_WINDOW_DAYS = 180;
+const SAME_SITE_POSTED_DAYS = 45;
+
+function dayDiff(a: string | null | undefined, b: string | null | undefined): number | null {
+  if (!a || !b) return null;
+  const x = new Date(a).getTime();
+  const y = new Date(b).getTime();
+  if (Number.isNaN(x) || Number.isNaN(y)) return null;
+  return Math.abs(x - y) / 86_400_000;
+}
+
+/**
+ * The finding the candidate repeats, or null. Conservative on purpose (a missed duplicate is shown twice, a false one
+ * hides a real posting): same reference; or near-identical title (Jaccard ≥ 0.85, at least two words) from the same
+ * employer or with the same deadline. On the same site, a repeated title only counts with the same deadline or
+ * publication dates close together (a re-advertisement months later is a new posting).
+ */
+export function findDuplicate(c: DupCandidate, pool: WatchFinding[], now = new Date()): WatchFinding | null {
+  const ref = normRef(c.reference);
+  const toks = titleTokens(c.title);
+  const comp = titleTokens(c.company);
+  for (const f of pool) {
+    if (f.duplicate_of) continue;
+    if ((f.key ?? f.url) === c.key) continue;
+    const age = dayDiff(f.first_seen_at, now.toISOString());
+    if (age != null && age > DUP_WINDOW_DAYS) continue;
+    const fRef = normRef(f.reference ?? '');
+    if (ref && fRef) {
+      if (ref === fRef) return f;
+      continue; // two different references: two different notices, whatever the titles
+    }
+    const ft = titleTokens(f.title);
+    if (toks.size < 2 || ft.size < 2 || jaccard(toks, ft) < DUP_TITLE_MIN) continue;
+    const sameDeadline = !!c.deadline && !!f.deadline && c.deadline === f.deadline;
+    const fc = titleTokens(f.company);
+    const sameEmployer = comp.size > 0 && fc.size > 0 ? jaccard(comp, fc) >= 0.5 : false;
+    if (c.site_id === f.site_id) {
+      const close = dayDiff(c.posted_at, f.posted_at);
+      if (sameDeadline || (close != null && close <= SAME_SITE_POSTED_DAYS && (sameEmployer || (!comp.size && !fc.size)))) return f;
+      continue;
+    }
+    if (c.deadline && f.deadline && c.deadline !== f.deadline) continue;
+    if (sameDeadline || sameEmployer) return f;
+  }
+  return null;
+}

@@ -408,6 +408,8 @@ export interface WatchSite {
   last_error: string | null;
   last_count: number;                // items seen at the last check
   notes: string;                     // e.g. "employé de l'État, ressortissant UE, niveau master"
+  link_pattern?: string;             // 'generic' only: regular expression the posting links must match (default: /job/, /offre, /poste…)
+  public_sector?: boolean;           // competitions / public employer: the triage extracts deadline, grade and subject
 }
 
 export interface WatchCriteria {
@@ -424,6 +426,7 @@ export interface WatchCriteria {
   schedule_hours: number[];          // hours of the day (0–23, local time) at which sites are checked in 'times' mode
   interval_hours: number;            // how often sites are checked while the app runs ('interval' mode)
   max_auto_per_day: number;          // cap on automatic evaluations per day (cost guard)
+  reminder_days: number[];           // notify again this many days before an application deadline (e.g. [7, 2])
 }
 
 export interface WatchFinding {
@@ -441,6 +444,19 @@ export interface WatchFinding {
   fit?: number | null;               // 0–100: compatibility with the candidate's PROFILE estimated by the triage (null = not judged)
   match_basis?: 'criteres' | 'profil' | 'les_deux' | 'aucun' | null; // why it matched: the search criteria, the profile, or both
   backlog?: boolean;                 // already online when the site was first indexed: triaged, but never evaluated automatically
+  key?: string;                      // identity on its site (normalised URL, plus the row title when several rows share one link)
+  kind?: 'offre' | 'concours';       // concours = competition / selection procedure (reserve list, exams), offre = a vacancy
+  deadline?: string | null;          // application deadline, ISO date (YYYY-MM-DD)
+  grade?: string;                    // grade / career / function group (AD 7, FG IV…)
+  contract?: string;                 // contract type (fonctionnaire, employé, agent temporaire, contractuel, CDI…)
+  reference?: string;                // reference of the notice (EPSO/AD/…/26, SANTE/COM/2026/2223…)
+  summary?: string;                  // what it is about: domain, missions, exams, conditions (one or two sentences)
+  conditions?: string;               // eligibility conditions worth knowing (languages, nationality, diploma, experience)
+  details_at?: string | null;        // when the posting page was read to fill deadline / summary
+  duplicate_of?: string | null;      // id of the finding this one repeats (another site, other language): hidden in the list
+  also_on?: Array<{ site_id: string; url: string }>; // other places where the same posting was seen
+  notified_at?: string | null;       // the « new match » notification was sent
+  reminders_sent?: number[];         // reminder_days values already notified for the deadline
   status: 'new' | 'queued' | 'evaluated' | 'generated' | 'ignored' | 'error';
   job_id: string | null;
   score: number | null;

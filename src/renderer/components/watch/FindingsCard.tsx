@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
-import { ExternalLink, EyeOff, ListChecks, RotateCcw, Sparkles, UserCheck } from 'lucide-react';
+import { CalendarClock, ExternalLink, EyeOff, Landmark, ListChecks, RotateCcw, Sparkles, UserCheck } from 'lucide-react';
 import type { WatchFinding, WatchSite } from '@shared/types';
 import { Card, formatDate, scoreClass } from '../ui';
 
-type Filter = 'all' | 'profile' | 'matches' | 'new' | 'generated' | 'ignored';
-type Sort = 'fit' | 'date';
+type Filter = 'all' | 'profile' | 'public' | 'matches' | 'new' | 'generated' | 'ignored';
+type Sort = 'fit' | 'date' | 'deadline';
 
 /** Compatibility with the profile at or above which a finding counts as « compatible » (same threshold as the triage prompt). */
 const FIT_THRESHOLD = 60;
@@ -13,6 +13,7 @@ const FIT_HIGHLIGHT = 75;
 
 const FILTERS: Array<{ value: Filter; label: string }> = [
   { value: 'profile', label: 'Compatibles profil' },
+  { value: 'public', label: 'Concours & public' },
   { value: 'all', label: 'Toutes' },
   { value: 'matches', label: 'Correspondances' },
   { value: 'new', label: 'Nouvelles' },
@@ -44,8 +45,29 @@ function recency(f: WatchFinding): string {
   return Number.isNaN(t) ? f.first_seen_at : new Date(t).toISOString();
 }
 
+/** Whole days until an ISO date (negative when past), local calendar. */
+function daysLeft(iso: string | null | undefined): number | null {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return null;
+  const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
+  const now = new Date();
+  return Math.round((new Date(y, m - 1, d).getTime() - new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) / 86_400_000);
+}
+
+function DeadlineBadge({ deadline }: { deadline?: string | null }) {
+  const n = daysLeft(deadline);
+  if (n == null) return null;
+  const cls = n < 0 ? '' : n <= 7 ? 'bad' : n <= 14 ? 'accent' : 'ok';
+  return (
+    <span className={`chip ${cls}`} title={`Date limite de candidature : ${formatDate(deadline!)}`} style={{ cursor: 'help', whiteSpace: 'nowrap', opacity: n < 0 ? 0.6 : 1 }}>
+      <CalendarClock size={11} /> {n < 0 ? 'Clos' : n === 0 ? 'Aujourd’hui' : `J-${n}`}
+    </span>
+  );
+}
+
 function matchesFilter(f: WatchFinding, filter: Filter): boolean {
   switch (filter) {
+    case 'public':
+      return !!f.kind && f.status !== 'ignored';
     case 'profile':
       return (f.fit ?? -1) >= FIT_THRESHOLD;
     case 'matches':
@@ -62,7 +84,10 @@ function matchesFilter(f: WatchFinding, filter: Filter): boolean {
 }
 
 export function FindingsCard({ findings, sites, onCreateJob, onOpenJob, onSetStatus }: { findings: WatchFinding[]; sites: WatchSite[]; onCreateJob: (f: WatchFinding) => Promise<void>; onOpenJob: (jobId: string) => void; onSetStatus: (id: string, status: WatchFinding['status']) => void }) {
-  const counts = useMemo(() => Object.fromEntries(FILTERS.map((x) => [x.value, findings.filter((f) => matchesFilter(f, x.value)).length])) as Record<Filter, number>, [findings]);
+  // a posting seen on several sites is shown once (the others are listed under it as « aussi sur »)
+  const hiddenDups = useMemo(() => findings.filter((f) => f.duplicate_of).length, [findings]);
+  const shown = useMemo(() => findings.filter((f) => !f.duplicate_of), [findings]);
+  const counts = useMemo(() => Object.fromEntries(FILTERS.map((x) => [x.value, shown.filter((f) => matchesFilter(f, x.value)).length])) as Record<Filter, number>, [shown]);
   // the postings that fit the profile come first: default filter when there are some, default sort otherwise
   const [filter, setFilter] = useState<Filter>(() => (counts.profile > 0 ? 'profile' : 'all'));
   const [sort, setSort] = useState<Sort>('date');
@@ -70,9 +95,18 @@ export function FindingsCard({ findings, sites, onCreateJob, onOpenJob, onSetSta
   const siteName = useMemo(() => new Map(sites.map((s) => [s.id, s.name])), [sites]);
   const rows = useMemo(
     () =>
-      findings
+      shown
         .filter((f) => matchesFilter(f, filter))
         .sort((a, b) => {
+          if (sort === 'deadline') {
+            // open deadlines first, closest first; then the ones without a deadline; closed ones last
+            const rank = (f: WatchFinding) => {
+              const n = daysLeft(f.deadline);
+              return n == null ? 1e6 : n < 0 ? 2e6 - n : n;
+            };
+            const d = rank(a) - rank(b);
+            if (d) return d;
+          }
           if (sort === 'fit') {
             // ignored postings sink, then best fit first (untriaged after judged ones), then most recent
             const ign = Number(a.status === 'ignored') - Number(b.status === 'ignored');
@@ -83,7 +117,7 @@ export function FindingsCard({ findings, sites, onCreateJob, onOpenJob, onSetSta
           // most recent first: publication date when the site gives it, else the date the watch found the posting
           return recency(b).localeCompare(recency(a)) || b.first_seen_at.localeCompare(a.first_seen_at);
         }),
-    [findings, filter, sort],
+    [shown, filter, sort],
   );
 
   const create = async (f: WatchFinding) => {
@@ -96,7 +130,7 @@ export function FindingsCard({ findings, sites, onCreateJob, onOpenJob, onSetSta
   };
 
   return (
-    <Card title="Offres trouvées" icon={<ListChecks size={15} />} hint={findings.length ? `${findings.length} au total` : undefined}>
+    <Card title="Offres trouvées" icon={<ListChecks size={15} />} hint={shown.length ? `${shown.length} au total${hiddenDups ? ` · ${hiddenDups} doublon(s) masqué(s)` : ''}` : undefined}>
       <div className="row wrap" style={{ marginBottom: 10, justifyContent: 'space-between', gap: 8 }}>
         <div className="req-filters">
           {FILTERS.map((x) => (
@@ -112,18 +146,21 @@ export function FindingsCard({ findings, sites, onCreateJob, onOpenJob, onSetSta
           <button className={`chip ${sort === 'fit' ? 'on' : ''}`} onClick={() => setSort('fit')} title="Les plus compatibles avec ton profil en premier">
             compatibilité
           </button>
+          <button className={`chip ${sort === 'deadline' ? 'on' : ''}`} onClick={() => setSort('deadline')} title="Les dates limites de candidature les plus proches en premier">
+            date limite
+          </button>
         </div>
       </div>
       {rows.length === 0 ? (
         <p className="muted small" style={{ padding: '12px 0' }}>
-          {findings.length === 0 ? 'Aucune offre trouvée pour l’instant : lance « Vérifier maintenant » ou attends la prochaine vérification automatique.' : 'Aucune offre dans ce filtre.'}
+          {shown.length === 0 ? 'Aucune offre trouvée pour l’instant : lance « Vérifier maintenant » ou attends la prochaine vérification automatique.' : 'Aucune offre dans ce filtre.'}
         </p>
       ) : (
         <table className="tbl" style={{ width: '100%', tableLayout: 'fixed' }}>
           <colgroup>
             <col />
             <col style={{ width: 130 }} />
-            <col style={{ width: 92 }} />
+            <col style={{ width: 100 }} />
             <col style={{ width: 128 }} />
             <col style={{ width: 118 }} />
             <col style={{ width: 58 }} />
@@ -133,7 +170,7 @@ export function FindingsCard({ findings, sites, onCreateJob, onOpenJob, onSetSta
             <tr>
               <th>Offre</th>
               <th>Site</th>
-              <th>Publiée</th>
+              <th>Dates</th>
               <th>Tri</th>
               <th>Statut</th>
               <th className="num">Score</th>
@@ -150,7 +187,42 @@ export function FindingsCard({ findings, sites, onCreateJob, onOpenJob, onSetSta
                   <div className="sub">
                     {[f.company, f.location].filter(Boolean).join(' · ') || '—'}
                   </div>
-                  {f.snippet && (
+                  {(f.kind === 'concours' || f.grade || f.contract || f.reference) && (
+                    <div className="row" style={{ gap: 4, marginTop: 4, flexWrap: 'wrap' }}>
+                      {f.kind === 'concours' && (
+                        <span className="chip accent" title="Procédure de sélection (concours, liste de réserve, sélection d’agents) plutôt qu’un poste précis">
+                          <Landmark size={11} /> Concours
+                        </span>
+                      )}
+                      {f.grade && <span className="chip" title="Grade / groupe de fonctions / carrière">{f.grade}</span>}
+                      {f.contract && <span className="chip">{f.contract}</span>}
+                      {f.reference && <span className="sub" style={{ alignSelf: 'center' }}>Réf. {f.reference}</span>}
+                    </div>
+                  )}
+                  {f.summary && (
+                    <div className="small" style={{ marginTop: 4 }}>
+                      {f.summary}
+                    </div>
+                  )}
+                  {f.conditions && (
+                    <div className="sub" style={{ marginTop: 2 }}>
+                      Conditions : {f.conditions}
+                    </div>
+                  )}
+                  {!!f.also_on?.length && (
+                    <div className="sub" style={{ marginTop: 2 }}>
+                      Aussi sur :{' '}
+                      {f.also_on.map((a, i) => (
+                        <span key={a.url}>
+                          {i ? ', ' : ''}
+                          <a href={a.url} target="_blank" rel="noreferrer">
+                            {siteName.get(a.site_id) ?? 'autre site'}
+                          </a>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {f.snippet && !f.summary && (
                     <div className="sub" title={f.snippet} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {f.snippet}
                     </div>
@@ -163,7 +235,12 @@ export function FindingsCard({ findings, sites, onCreateJob, onOpenJob, onSetSta
                 </td>
                 <td className="sub">{siteName.get(f.site_id) ?? '—'}</td>
                 <td className="sub" style={{ whiteSpace: 'nowrap' }}>
-                  {f.posted_at ? formatDate(f.posted_at) : '—'}
+                  <div title="Date de publication">{f.posted_at ? formatDate(f.posted_at) : '—'}</div>
+                  {f.deadline && (
+                    <div style={{ marginTop: 4 }}>
+                      <DeadlineBadge deadline={f.deadline} />
+                    </div>
+                  )}
                 </td>
                 <td>
                   <span className={`chip ${f.decision === 'match' ? 'ok' : f.decision === 'no_match' ? 'bad' : ''}`} title={f.decision_reason || 'Pas encore triée'} style={{ cursor: 'help' }}>
