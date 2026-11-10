@@ -13,7 +13,8 @@ import { extractWithPython } from '../profile';
 import { getJob, getMail, getSettings, loadState, newId, runsDir, setMail, upsertJob } from '../store';
 import { writeTrackingNote } from '../vault';
 import { forgetAccount, accessToken, signIn } from './oauth';
-import { listMessages, messageText, pdfAttachments, type GraphMessage } from './graph';
+import { listMessages, messageText, pdfAttachments, type GraphMessage, type PdfAttachment } from './graph';
+import { appleMessageText, applePdfAttachments, listAppleAccounts, listAppleMessages } from './applemail';
 import { checkCandidate, OPEN_STATUSES, statusChange } from './match';
 
 const FOLDERS: MailFolder[] = ['inbox', 'junkemail'];
@@ -109,6 +110,25 @@ function setJobStatus(job: Job, status: JobStatus, matchId: string): void {
   upsertJob(job);
 }
 
+// ---------------------------------------------------------------------------------------------- sources
+
+/** One way of reading an account: Microsoft Graph (token) or the macOS Mail app (Apple Events). */
+interface Source {
+  list(folder: MailFolder, since: string): Promise<GraphMessage[]>;
+  text(id: string): Promise<string>;
+  pdfs(id: string): Promise<PdfAttachment[]>;
+}
+
+async function sourceFor(mail: MailState, acc: MailAccount): Promise<Source> {
+  if (acc.provider === 'apple_mail') {
+    const name = acc.apple_account ?? acc.id.replace(/^applemail:/, '');
+    return { list: (f, since) => listAppleMessages(name, f, since), text: (id) => appleMessageText(name, id), pdfs: (id) => applePdfAttachments(name, id) };
+  }
+  if (!mail.client_id.trim()) throw new Error('Connexion Microsoft non configurée (ID d’application absent).');
+  const token = await accessToken(mail, acc.id);
+  return { list: (f, since) => listMessages(token, f, since), text: (id) => messageText(token, id), pdfs: (id) => pdfAttachments(token, id) };
+}
+
 // ---------------------------------------------------------------------------------------------- prompt
 
 interface Candidate {
@@ -185,15 +205,15 @@ function emptySummary(): MailRunSummary {
 }
 
 /** Reads the body (and the PDFs) of a candidate message. Failures leave the preview, they never drop the message. */
-async function enrich(c: Candidate, token: string, mail: MailState, tmpDir: string): Promise<void> {
+async function enrich(c: Candidate, src: Source, mail: MailState, tmpDir: string): Promise<void> {
   try {
-    c.body = (await messageText(token, c.msg.id)).slice(0, BODY_MAX);
+    c.body = (await src.text(c.msg.id)).slice(0, BODY_MAX);
   } catch {
     c.body = c.msg.preview;
   }
   if (!mail.read_pdf || !c.msg.has_attachments) return;
   try {
-    const pdfs = await pdfAttachments(token, c.msg.id);
+    const pdfs = await src.pdfs(c.msg.id);
     for (const [i, p] of pdfs.entries()) {
       const dir = path.join(tmpDir, c.key);
       fs.mkdirSync(dir, { recursive: true });
@@ -246,7 +266,7 @@ function recordVerdict(c: Candidate, v: Verdict, mail: MailState, summary: MailR
     from_name: c.msg.from_name,
     subject: c.msg.subject,
     received_at: c.msg.received_at,
-    preview: c.msg.preview.slice(0, 300),
+    preview: (c.msg.preview || c.body).slice(0, 300),
     web_link: c.msg.web_link,
     attachments: keepAttachments(c, matchId),
     job_id: job?.id ?? null,
@@ -307,20 +327,19 @@ export async function runMail(win: BrowserWindow | null): Promise<MailRunSummary
   const tmpDir = path.join(runDir, 'pdf');
   try {
     const mail = getMail();
-    if (!mail.client_id.trim()) throw new Error('Connexion Outlook non configurée : renseigne l’ID d’application dans la carte « Comptes ».');
     const accounts = mail.accounts.filter((a) => a.enabled);
     if (!accounts.length) throw new Error('Aucun compte Outlook actif.');
     const openJobs = loadState().jobs.filter((j) => OPEN_STATUSES.includes(j.status));
     const own = mail.accounts.map((a) => a.address.toLowerCase());
     const candidates: Candidate[] = [];
-    const tokens = new Map<string, string>();
+    const sources = new Map<string, Source>();
     const pendingSeen = new Map<string, { seen: string[]; watermarks: MailAccount['watermarks'] }>();
 
     for (const acc of accounts) {
       summary.accounts++;
       try {
-        const token = await accessToken(mail, acc.id);
-        tokens.set(acc.id, token);
+        const src = await sourceFor(mail, acc);
+        sources.set(acc.id, src);
         const seen = new Set(acc.seen_ids ?? []);
         const newlySeen: string[] = [];
         const watermarks: MailAccount['watermarks'] = { ...(acc.watermarks ?? {}) };
@@ -328,7 +347,7 @@ export async function runMail(win: BrowserWindow | null): Promise<MailRunSummary
         for (const folder of FOLDERS) {
           const wm = acc.watermarks?.[folder];
           const since = wm ? new Date(new Date(wm).getTime() - OVERLAP_MS) : new Date(Date.now() - Math.max(1, mail.lookback_days) * 86_400_000);
-          const msgs = await listMessages(token, folder, since.toISOString().replace(/\.\d{3}Z$/, 'Z'));
+          const msgs = await src.list(folder, since.toISOString().replace(/\.\d{3}Z$/, 'Z'));
           count += msgs.length;
           let newest = wm ?? '';
           for (const msg of msgs) {
@@ -358,7 +377,7 @@ export async function runMail(win: BrowserWindow | null): Promise<MailRunSummary
     if (candidates.length) {
       const claudePath = resolveClaude(getSettings());
       if (!claudePath) throw new Error('CLI claude introuvable : indique son chemin dans les réglages.');
-      for (const c of candidates) await enrich(c, tokens.get(c.account.id)!, mail, tmpDir);
+      for (const c of candidates) await enrich(c, sources.get(c.account.id)!, mail, tmpDir);
       const tpl = template();
       for (let start = 0; start < candidates.length; start += BATCH) {
         const batch = candidates.slice(start, start + BATCH);
@@ -502,7 +521,7 @@ async function connect(): Promise<MailAccount> {
 // ---------------------------------------------------------------------------------------------- IPC + scheduler
 
 function dueNow(m: MailState, launchedAt: number): boolean {
-  if (!m.enabled || !m.client_id || !m.accounts.some((a) => a.enabled)) return false;
+  if (!m.enabled || !m.accounts.some((a) => a.enabled && (a.provider === 'apple_mail' || !!m.client_id))) return false;
   if (!m.last_run_at) return false; // the first check is launched by hand (it may read several weeks of mail)
   if (Date.now() - launchedAt < FIRST_TICK_MS) return false;
   return Date.now() - new Date(m.last_run_at).getTime() >= Math.max(5, m.interval_minutes) * 60 * 1000;
@@ -528,8 +547,21 @@ export function startMailWatch(getWin: () => BrowserWindow | null): void {
     win();
     return connect();
   });
+  ipcMain.handle('mail:apple-accounts', () => listAppleAccounts());
+  ipcMain.handle('mail:apple-add', async (_e, name: string) => {
+    const accs = await listAppleAccounts();
+    const a = accs.find((x) => x.name === name);
+    if (!a) throw new Error(`Compte « ${name} » introuvable dans Mail.`);
+    const id = `applemail:${name}`;
+    const state = mutate((m) => {
+      if (m.accounts.some((x) => x.id === id)) return;
+      m.accounts.push({ id, provider: 'apple_mail', apple_account: name, address: (a.addresses[0] ?? name).toLowerCase(), name, enabled: true, connected_at: new Date().toISOString(), last_checked_at: null, last_error: null, last_count: 0, watermarks: {}, seen_ids: [] });
+    });
+    addLog(`Compte ajouté depuis l’app Mail : ${a.addresses[0] ?? name}`);
+    return state;
+  });
   ipcMain.handle('mail:disconnect', (_e, accountId: string) => {
-    forgetAccount(accountId);
+    if (!accountId.startsWith('applemail:')) forgetAccount(accountId);
     return mutate((m) => {
       m.accounts = m.accounts.filter((a) => a.id !== accountId);
     });

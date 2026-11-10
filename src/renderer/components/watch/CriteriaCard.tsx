@@ -60,6 +60,8 @@ export function CriteriaCard({ criteria, onSave }: { criteria: WatchCriteria; on
     <Card
       title="Ce que je recherche"
       icon={<Target size={15} />}
+      collapseKey="watch.criteria"
+      hint={dirty ? 'Modifications non enregistrées' : undefined}
       actions={
         <button className="btn sm primary" disabled={!dirty || saving} onClick={() => void save()}>
           <Save size={12} /> {saving ? 'Enregistrement…' : 'Enregistrer les critères'}

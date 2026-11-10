@@ -184,6 +184,14 @@ export function createMockApi(): ApplyDeskApi {
       pushMail();
       return a;
     },
+    async mailListAppleAccounts() {
+      await sleep(500);
+      return [{ name: 'Outlook', addresses: ['candidat.3@outlook.com'], enabled: true }, { name: 'iCloud', addresses: ['candidat@icloud.com'], enabled: true }];
+    },
+    async mailAddAppleAccount(name) {
+      mail.accounts.push({ id: 'applemail:' + name, provider: 'apple_mail', apple_account: name, address: name === 'Outlook' ? 'candidat.3@outlook.com' : 'candidat@icloud.com', name, enabled: true, connected_at: new Date().toISOString(), last_checked_at: null, last_error: null, last_count: 0, watermarks: {}, seen_ids: [] });
+      return pushMail();
+    },
     async mailDisconnect(id) {
       mail.accounts = mail.accounts.filter((a) => a.id !== id);
       return pushMail();

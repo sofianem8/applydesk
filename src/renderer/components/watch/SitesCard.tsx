@@ -104,6 +104,8 @@ export function SitesCard({ sites, findings, busySiteId, running, onSave, onChec
     <Card
       title="Sites surveillés"
       icon={<Globe size={15} />}
+      collapseKey="watch.sites"
+      hint={sites.length ? `${sites.filter((x) => x.enabled).length} actif(s) sur ${sites.length}` : undefined}
       actions={
         <button className="btn sm" onClick={() => setAdding((a) => !a)}>
           <Plus size={12} /> Ajouter un site

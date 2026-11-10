@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { ArrowRight, Check, ChevronDown, ChevronRight, ExternalLink, FileText, Inbox, LogIn, Mail, RefreshCw, ScrollText, ShieldAlert, Trash2, Undo2, X } from 'lucide-react';
-import type { Job, JobStatus, MailMatch, MailRunSummary, MailSettingsPatch, MailState } from '@shared/types';
+import type { AppleMailAccount, Job, JobStatus, MailMatch, MailRunSummary, MailSettingsPatch, MailState } from '@shared/types';
 import { JOB_STATUS_LABELS, MAIL_KIND_LABELS } from '@shared/types';
 import { api } from '../api';
 import { Callout, Card, formatDateTime } from './ui';
@@ -183,7 +183,10 @@ export function MailView({ initial, jobs, onOpenJob, onJobsChanged }: { initial:
   const [busy, setBusy] = useState<'run' | 'connect' | null>(null);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [clientId, setClientId] = useState(initial.client_id);
-  const [guideOpen, setGuideOpen] = useState(!initial.client_id);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [msOpen, setMsOpen] = useState(!!initial.client_id);
+  const [appleAccounts, setAppleAccounts] = useState<AppleMailAccount[] | null>(null);
+  const [appleBusy, setAppleBusy] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
   const [showDone, setShowDone] = useState(20);
   const timer = useRef<number | null>(null);
@@ -244,6 +247,16 @@ export function MailView({ initial, jobs, onOpenJob, onJobsChanged }: { initial:
         setBusy(null);
       }
     });
+  const loadApple = () =>
+    guard(async () => {
+      setAppleBusy(true);
+      try {
+        setAppleAccounts(await api.mailListAppleAccounts());
+      } finally {
+        setAppleBusy(false);
+      }
+    });
+  const addApple = (name: string) => guard(async () => setState(await api.mailAddAppleAccount(name)));
   const apply = (id: string, jobId: string, status: JobStatus) =>
     guard(async () => {
       setState(await api.mailApply(id, jobId, status));
@@ -259,12 +272,37 @@ export function MailView({ initial, jobs, onOpenJob, onJobsChanged }: { initial:
   const running = busy === 'run' || state.running;
   const pending = state.matches.filter((m) => m.state === 'pending');
   const done = state.matches.filter((m) => m.state === 'applied' || m.state === 'info').sort((a, b) => (a.received_at < b.received_at ? 1 : -1));
-  const activeAccounts = state.accounts.filter((a) => a.enabled).length;
-  const ready = !!state.client_id && activeAccounts > 0;
+  const usable = (a: MailState['accounts'][number]) => a.enabled && (a.provider === 'apple_mail' || !!state.client_id);
+  const activeAccounts = state.accounts.filter(usable).length;
+  const ready = activeAccounts > 0;
   const sortedJobs = [...jobs].sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1));
 
+  const addedApple = new Set(state.accounts.filter((a) => a.provider === 'apple_mail').map((a) => a.apple_account));
   const accountsCard = (
-    <Card title="Comptes Outlook" icon={<Inbox size={15} />} hint="Lecture seule : rien n’est envoyé, déplacé ni supprimé">
+    <Card title="Boîtes mail surveillées" icon={<Inbox size={15} />} hint="Lecture seule : rien n’est envoyé, déplacé ni supprimé">
+      <div className="field">
+        <label>Depuis l’app Mail du Mac</label>
+        <span className="help">Ajoute d’abord tes comptes dans Mail (Mail → Réglages → Comptes, type « Microsoft Exchange » ou « Outlook.com »). ApplyDesk lit leur boîte de réception et leur courrier indésirable ; Mail s’ouvre en arrière-plan si besoin, et macOS demande une fois l’autorisation de le contrôler.</span>
+        <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
+          <button className="btn sm" disabled={appleBusy} onClick={() => void loadApple()}>
+            {appleBusy ? <span className="spinner" style={{ width: 12, height: 12 }} /> : <Mail size={12} />} {appleAccounts ? 'Actualiser la liste' : 'Voir les comptes de l’app Mail'}
+          </button>
+        </div>
+        {appleAccounts && appleAccounts.length === 0 && <p className="muted small">Aucun compte dans l’app Mail pour l’instant.</p>}
+        {appleAccounts?.map((a) => (
+          <div key={a.name} className="row" style={{ gap: 8, padding: '4px 0' }}>
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <strong>{a.addresses[0] ?? a.name}</strong> <span className="muted small">{a.name}{a.enabled ? '' : ' · désactivé dans Mail'}</span>
+            </span>
+            {addedApple.has(a.name) ? <span className="chip ok">surveillé</span> : <button className="btn sm primary" onClick={() => void addApple(a.name)}>Ajouter</button>}
+          </div>
+        ))}
+      </div>
+      <button className="btn sm ghost" style={{ alignSelf: 'flex-start', padding: '0 2px', marginTop: 10 }} onClick={() => setMsOpen((v) => !v)}>
+        {msOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />} Connexion directe Microsoft (avancé : demande une inscription d’application dans un annuaire Microsoft Entra)
+      </button>
+      {msOpen && (
+        <div style={{ paddingLeft: 14 }}>
       <div className="field">
         <label>ID d’application (client) Microsoft Entra</label>
         <div className="field-row">
@@ -274,7 +312,7 @@ export function MailView({ initial, jobs, onOpenJob, onJobsChanged }: { initial:
           </button>
         </div>
         <button className="btn sm ghost" style={{ alignSelf: 'flex-start', padding: '0 2px' }} onClick={() => setGuideOpen((v) => !v)}>
-          {guideOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />} Comment obtenir cet ID (une fois, environ 5 minutes)
+          {guideOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />} Comment obtenir cet ID
         </button>
         {guideOpen && <SetupGuide />}
       </div>
@@ -285,21 +323,26 @@ export function MailView({ initial, jobs, onOpenJob, onJobsChanged }: { initial:
           <option value="common">Personnels et professionnels (Microsoft 365)</option>
         </select>
       </div>
+        <button className="btn sm" style={{ marginTop: 8 }} disabled={!clientId.trim() || busy !== null} onClick={() => void connect()}>
+          {busy === 'connect' ? <span className="spinner" style={{ width: 12, height: 12 }} /> : <LogIn size={12} />} {busy === 'connect' ? 'En attente de la connexion…' : 'Connecter un compte Microsoft'}
+        </button>
+        </div>
+      )}
 
       <div style={{ marginTop: 12 }}>
-        {state.accounts.length === 0 && <p className="muted small">Aucun compte connecté.</p>}
+        {state.accounts.length === 0 && <p className="muted small">Aucune boîte surveillée pour l’instant.</p>}
         {state.accounts.map((a) => (
           <div key={a.id} className="row" style={{ padding: '8px 0', borderTop: '1px solid var(--border)', gap: 10 }}>
             <label className="switch" title={a.enabled ? 'Compte surveillé' : 'Compte en pause'}>
               <input type="checkbox" checked={a.enabled} onChange={(e) => void guard(async () => setState(await api.mailToggleAccount(a.id, e.target.checked)))} />
             </label>
             <div style={{ minWidth: 0, flex: 1 }}>
-              <strong>{a.address}</strong>
+              <strong>{a.address}</strong> <span className="chip" style={{ marginLeft: 4 }}>{a.provider === 'apple_mail' ? 'app Mail' : 'Microsoft'}</span>
               <div className={`small ${a.last_error ? '' : 'muted'}`} style={a.last_error ? { color: 'var(--red)' } : undefined}>
                 {a.last_error ? a.last_error : a.last_checked_at ? `Vérifié ${formatDateTime(a.last_checked_at)} · ${a.last_count} message(s) lus (réception + indésirables)` : 'Pas encore vérifié'}
               </div>
             </div>
-            {a.last_error && (
+            {a.last_error && a.provider !== 'apple_mail' && (
               <button className="btn sm" onClick={() => void connect()} disabled={busy !== null}>
                 <LogIn size={12} /> Reconnecter
               </button>
@@ -309,9 +352,6 @@ export function MailView({ initial, jobs, onOpenJob, onJobsChanged }: { initial:
             </button>
           </div>
         ))}
-        <button className="btn sm primary" style={{ marginTop: 8 }} disabled={!clientId.trim() || busy !== null} onClick={() => void connect()}>
-          {busy === 'connect' ? <span className="spinner" style={{ width: 12, height: 12 }} /> : <LogIn size={12} />} {busy === 'connect' ? 'En attente de la connexion…' : 'Connecter un compte'}
-        </button>
       </div>
 
       <div style={{ marginTop: 14, borderTop: '1px solid var(--border)', paddingTop: 10 }}>
@@ -364,7 +404,7 @@ export function MailView({ initial, jobs, onOpenJob, onJobsChanged }: { initial:
               {message.text}
             </span>
           )}
-          <button className="btn sm primary" disabled={running || !ready} onClick={() => void run()} title={ready ? 'Lit les nouveaux messages, repère les réponses aux candidatures et met les statuts à jour' : 'Connecte d’abord un compte Outlook'}>
+          <button className="btn sm primary" disabled={running || !ready} onClick={() => void run()} title={ready ? 'Lit les nouveaux messages, repère les réponses aux candidatures et met les statuts à jour' : 'Ajoute d’abord une boîte mail'}>
             {running ? <span className="spinner" style={{ width: 12, height: 12 }} /> : <RefreshCw size={12} />} {running ? 'Vérification en cours…' : 'Vérifier maintenant'}
           </button>
         </div>

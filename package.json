@@ -54,7 +54,10 @@
         "dir"
       ],
       "icon": "resources/icon.icns",
-      "identity": null
+      "identity": null,
+      "extendInfo": {
+        "NSAppleEventsUsageDescription": "ApplyDesk lit les réponses des recruteurs dans l’app Mail (boîte de réception et courrier indésirable), en lecture seule."
+      }
     },
     "electronDist": "node_modules/electron/dist",
     "electronDownload": {

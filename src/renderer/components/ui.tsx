@@ -1,20 +1,54 @@
-import type { ReactNode } from 'react';
-import { AlertTriangle, CheckCircle2, Info, XCircle } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Info, XCircle } from 'lucide-react';
 
-export function Card({ title, icon, hint, actions, children, className }: { title?: string; icon?: ReactNode; hint?: string; actions?: ReactNode; children: ReactNode; className?: string }) {
+function readCollapsed(key: string, fallback: boolean): boolean {
+  try {
+    const v = localStorage.getItem(`card.collapsed.${key}`);
+    return v == null ? fallback : v === '1';
+  } catch {
+    return fallback;
+  }
+}
+
+/**
+ * A titled card. With `collapseKey`, the title becomes a toggle and the collapsed state is remembered
+ * (localStorage, per key); a collapsed card shows only its title and hint, not its actions or body.
+ */
+export function Card({ title, icon, hint, actions, children, className, collapseKey, defaultCollapsed = false }: { title?: string; icon?: ReactNode; hint?: string; actions?: ReactNode; children: ReactNode; className?: string; collapseKey?: string; defaultCollapsed?: boolean }) {
+  const [collapsed, setCollapsed] = useState<boolean>(() => (collapseKey ? readCollapsed(collapseKey, defaultCollapsed) : false));
+  const toggle = () =>
+    setCollapsed((c) => {
+      try {
+        localStorage.setItem(`card.collapsed.${collapseKey}`, c ? '0' : '1');
+      } catch {
+        /* ignore */
+      }
+      return !c;
+    });
+  const isCollapsed = !!collapseKey && collapsed;
   return (
-    <section className={`card ${className ?? ''}`}>
+    <section className={`card ${isCollapsed ? 'collapsed' : ''} ${className ?? ''}`}>
       {(title || actions) && (
         <div className="card-title">
-          <h2>
-            {icon}
-            {title}
-          </h2>
-          {hint && !actions && <span className="hint">{hint}</span>}
-          {actions}
+          {collapseKey ? (
+            <h2>
+              <button type="button" className="card-toggle" onClick={toggle} aria-expanded={!isCollapsed} title={isCollapsed ? 'Déplier' : 'Réduire'}>
+                {isCollapsed ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
+                {icon}
+                {title}
+              </button>
+            </h2>
+          ) : (
+            <h2>
+              {icon}
+              {title}
+            </h2>
+          )}
+          {hint && (!actions || isCollapsed) && <span className="hint">{hint}</span>}
+          {!isCollapsed && actions}
         </div>
       )}
-      {children}
+      {!isCollapsed && children}
     </section>
   );
 }

@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { CalendarClock, ExternalLink, EyeOff, Landmark, ListChecks, RotateCcw, Sparkles, UserCheck } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { CalendarClock, ExternalLink, EyeOff, Filter as FilterIcon, Landmark, ListChecks, RotateCcw, Search, Sparkles, UserCheck, X } from 'lucide-react';
 import type { WatchFinding, WatchSite } from '@shared/types';
 import { Card, formatDate, scoreClass } from '../ui';
 
@@ -64,6 +64,130 @@ function DeadlineBadge({ deadline }: { deadline?: string | null }) {
   );
 }
 
+type Col = 'site' | 'dates' | 'tri' | 'status' | 'score';
+type ColFilters = Partial<Record<Col, string[]>>;
+
+/** What the table shows: kept in localStorage so the view survives opening a posting and coming back. */
+interface ViewState {
+  filter?: Filter;
+  sort?: Sort;
+  cols?: ColFilters;
+  q?: string;
+}
+const VIEW_KEY = 'watch.findings.view';
+
+function readView(): ViewState {
+  try {
+    const v = JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}') as ViewState;
+    return v && typeof v === 'object' ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeView(v: ViewState): void {
+  try {
+    localStorage.setItem(VIEW_KEY, JSON.stringify(v));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** The value(s) of a finding for a column filter (one value per row, so options are disjoint). */
+function colValue(f: WatchFinding, col: Col): string {
+  switch (col) {
+    case 'site':
+      return f.site_id;
+    case 'dates': {
+      const n = daysLeft(f.deadline);
+      return n == null ? 'none' : n < 0 ? 'closed' : n <= 7 ? 'd7' : n <= 30 ? 'd30' : 'later';
+    }
+    case 'tri':
+      return f.decision === 'match' ? 'match' : f.decision === 'no_match' ? 'no_match' : 'pending';
+    case 'status':
+      return f.status;
+    case 'score':
+      return f.score == null ? 'none' : f.score >= 75 ? 'high' : f.score >= 60 ? 'mid' : 'low';
+  }
+}
+
+const COL_OPTIONS: Record<Exclude<Col, 'site'>, Array<{ value: string; label: string }>> = {
+  dates: [
+    { value: 'd7', label: 'Date limite dans 7 jours ou moins' },
+    { value: 'd30', label: 'Date limite dans 8 à 30 jours' },
+    { value: 'later', label: 'Date limite dans plus de 30 jours' },
+    { value: 'closed', label: 'Candidatures closes' },
+    { value: 'none', label: 'Sans date limite' },
+  ],
+  tri: [
+    { value: 'match', label: 'Correspond' },
+    { value: 'no_match', label: 'Hors cible' },
+    { value: 'pending', label: 'À trier' },
+  ],
+  status: (Object.keys(STATUS_LABELS) as Array<WatchFinding['status']>).map((v) => ({ value: v, label: STATUS_LABELS[v] })),
+  score: [
+    { value: 'high', label: '75 et plus' },
+    { value: 'mid', label: '60 à 74' },
+    { value: 'low', label: 'Moins de 60' },
+    { value: 'none', label: 'Pas encore évaluée' },
+  ],
+};
+
+function matchesQuery(f: WatchFinding, q: string): boolean {
+  const words = q.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const hay = [f.title, f.company, f.location, f.summary, f.snippet, f.grade, f.reference].filter(Boolean).join(' ').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return words.every((w) => hay.includes(w));
+}
+
+/** A column header that opens a checklist of the column's values (with counts); a value-less list means no filter. */
+function HeaderFilter({ label, col, options, counts, selected, open, onOpen, onChange, align = 'left' }: { label: string; col: Col; options: Array<{ value: string; label: string }>; counts: Map<string, number>; selected: string[]; open: boolean; onOpen: (c: Col | null) => void; onChange: (values: string[]) => void; align?: 'left' | 'right' }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) onOpen(null);
+    };
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onOpen(null);
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [open, onOpen]);
+  const active = selected.length > 0;
+  const toggle = (v: string) => onChange(selected.includes(v) ? selected.filter((x) => x !== v) : [...selected, v]);
+  return (
+    <div className="th-filter" ref={ref} style={{ justifyContent: align === 'right' ? 'flex-end' : undefined }}>
+      <button type="button" className={`th-filter-btn ${active ? 'on' : ''}`} onClick={() => onOpen(open ? null : col)} aria-expanded={open} title={active ? `Filtré : ${selected.length} valeur(s) — cliquer pour modifier` : `Filtrer par ${label.toLowerCase()}`}>
+        {label}
+        <FilterIcon size={11} fill={active ? 'currentColor' : 'none'} />
+        {active && <span className="th-filter-count">{selected.length}</span>}
+      </button>
+      {open && (
+        <div className={`th-pop ${align}`} role="dialog">
+          {options.map((o) => (
+            <label key={o.value} className="th-pop-item">
+              <input type="checkbox" checked={selected.includes(o.value)} onChange={() => toggle(o.value)} />
+              <span className="th-pop-label">{o.label}</span>
+              <span className="muted">{counts.get(o.value) ?? 0}</span>
+            </label>
+          ))}
+          <div className="th-pop-foot">
+            <button type="button" className="btn sm ghost" disabled={!active} onClick={() => onChange([])}>
+              Tout afficher
+            </button>
+            <button type="button" className="btn sm" onClick={() => onOpen(null)}>
+              OK
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function matchesFilter(f: WatchFinding, filter: Filter): boolean {
   switch (filter) {
     case 'public':
@@ -88,15 +212,35 @@ export function FindingsCard({ findings, sites, onCreateJob, onOpenJob, onSetSta
   const hiddenDups = useMemo(() => findings.filter((f) => f.duplicate_of).length, [findings]);
   const shown = useMemo(() => findings.filter((f) => !f.duplicate_of), [findings]);
   const counts = useMemo(() => Object.fromEntries(FILTERS.map((x) => [x.value, shown.filter((f) => matchesFilter(f, x.value)).length])) as Record<Filter, number>, [shown]);
-  // the postings that fit the profile come first: default filter when there are some, default sort otherwise
-  const [filter, setFilter] = useState<Filter>(() => (counts.profile > 0 ? 'profile' : 'all'));
-  const [sort, setSort] = useState<Sort>('date');
-  const [creating, setCreating] = useState<string | null>(null);
+  // the postings that fit the profile come first: default filter when there are some; the user's last view wins
+  const [saved] = useState<ViewState>(readView);
+  const [filter, setFilter] = useState<Filter>(() => (saved.filter && FILTERS.some((x) => x.value === saved.filter) ? saved.filter : counts.profile > 0 ? 'profile' : 'all'));
+  const [sort, setSort] = useState<Sort>(saved.sort ?? 'date');
+  const [cols, setCols] = useState<ColFilters>(saved.cols ?? {});
+  const [q, setQ] = useState<string>(saved.q ?? '');
+  const [openCol, setOpenCol] = useState<Col | null>(null);
+  useEffect(() => writeView({ filter, sort, cols, q }), [filter, sort, cols, q]);
+  const [creating, setCreating] = useState<Set<string>>(() => new Set());
   const siteName = useMemo(() => new Map(sites.map((s) => [s.id, s.name])), [sites]);
+  const siteOptions = useMemo(() => {
+    const ids = new Set(shown.map((f) => f.site_id));
+    for (const id of cols.site ?? []) ids.add(id);
+    return [...ids].map((id) => ({ value: id, label: siteName.get(id) ?? 'Site supprimé' })).sort((a, b) => a.label.localeCompare(b.label, 'fr'));
+  }, [shown, siteName, cols.site]);
+  const activeCols = (Object.keys(cols) as Col[]).filter((c) => cols[c]?.length);
+  const passesCols = (f: WatchFinding, except?: Col) => activeCols.every((c) => c === except || cols[c]!.includes(colValue(f, c)));
+  const base = useMemo(() => shown.filter((f) => matchesFilter(f, filter) && matchesQuery(f, q)), [shown, filter, q]);
+  // counts in each header list ignore that column's own filter, so other values stay reachable
+  const colCounts = (col: Col) => {
+    const m = new Map<string, number>();
+    for (const f of base) if (passesCols(f, col)) m.set(colValue(f, col), (m.get(colValue(f, col)) ?? 0) + 1);
+    return m;
+  };
+  const setCol = (col: Col, values: string[]) => setCols((c) => ({ ...c, [col]: values }));
   const rows = useMemo(
     () =>
-      shown
-        .filter((f) => matchesFilter(f, filter))
+      base
+        .filter((f) => passesCols(f))
         .sort((a, b) => {
           if (sort === 'deadline') {
             // open deadlines first, closest first; then the ones without a deadline; closed ones last
@@ -117,17 +261,27 @@ export function FindingsCard({ findings, sites, onCreateJob, onOpenJob, onSetSta
           // most recent first: publication date when the site gives it, else the date the watch found the posting
           return recency(b).localeCompare(recency(a)) || b.first_seen_at.localeCompare(a.first_seen_at);
         }),
-    [shown, filter, sort],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [base, cols, sort],
   );
+  const hasColFilters = activeCols.length > 0 || q.trim() !== '';
 
   const create = async (f: WatchFinding) => {
-    setCreating(f.id);
+    setCreating((s) => new Set(s).add(f.id));
     try {
       await onCreateJob(f);
     } finally {
-      setCreating(null);
+      setCreating((s) => {
+        const n = new Set(s);
+        n.delete(f.id);
+        return n;
+      });
     }
   };
+
+  const header = (label: string, col: Col, align?: 'left' | 'right') => (
+    <HeaderFilter label={label} col={col} align={align} options={col === 'site' ? siteOptions : COL_OPTIONS[col]} counts={colCounts(col)} selected={cols[col] ?? []} open={openCol === col} onOpen={setOpenCol} onChange={(v) => setCol(col, v)} />
+  );
 
   return (
     <Card title="Offres trouvées" icon={<ListChecks size={15} />} hint={shown.length ? `${shown.length} au total${hiddenDups ? ` · ${hiddenDups} doublon(s) masqué(s)` : ''}` : undefined}>
@@ -151,9 +305,36 @@ export function FindingsCard({ findings, sites, onCreateJob, onOpenJob, onSetSta
           </button>
         </div>
       </div>
+      <div className="row wrap" style={{ marginBottom: 10, gap: 8 }}>
+        <div className="search-field">
+          <Search size={13} />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Rechercher (titre, employeur, lieu, résumé…)" />
+          {q && (
+            <button type="button" className="icon-btn" title="Effacer" onClick={() => setQ('')}>
+              <X size={12} />
+            </button>
+          )}
+        </div>
+        {hasColFilters && (
+          <button
+            type="button"
+            className="btn sm ghost"
+            onClick={() => {
+              setCols({});
+              setQ('');
+            }}
+            title="Retire la recherche et les filtres des colonnes (le filtre rapide ci-dessus reste)"
+          >
+            <X size={12} /> Effacer les filtres de colonnes
+          </button>
+        )}
+        <span className="muted small" style={{ marginLeft: 'auto' }}>
+          {rows.length} affichée(s) · clique sur un en-tête de colonne pour filtrer
+        </span>
+      </div>
       {rows.length === 0 ? (
         <p className="muted small" style={{ padding: '12px 0' }}>
-          {shown.length === 0 ? 'Aucune offre trouvée pour l’instant : lance « Vérifier maintenant » ou attends la prochaine vérification automatique.' : 'Aucune offre dans ce filtre.'}
+          {shown.length === 0 ? 'Aucune offre trouvée pour l’instant : lance « Vérifier maintenant » ou attends la prochaine vérification automatique.' : hasColFilters ? 'Aucune offre avec ces filtres : modifie ou efface les filtres de colonnes.' : 'Aucune offre dans ce filtre.'}
         </p>
       ) : (
         <table className="tbl" style={{ width: '100%', tableLayout: 'fixed' }}>
@@ -169,11 +350,11 @@ export function FindingsCard({ findings, sites, onCreateJob, onOpenJob, onSetSta
           <thead>
             <tr>
               <th>Offre</th>
-              <th>Site</th>
-              <th>Dates</th>
-              <th>Tri</th>
-              <th>Statut</th>
-              <th className="num">Score</th>
+              <th>{header('Site', 'site')}</th>
+              <th>{header('Dates', 'dates')}</th>
+              <th>{header('Tri', 'tri')}</th>
+              <th>{header('Statut', 'status')}</th>
+              <th className="num">{header('Score', 'score', 'right')}</th>
               <th />
             </tr>
           </thead>
@@ -270,8 +451,8 @@ export function FindingsCard({ findings, sites, onCreateJob, onOpenJob, onSetSta
                         <ExternalLink size={12} /> Annonce
                       </button>
                     ) : (
-                      <button className="btn sm primary" disabled={creating === f.id} title="Crée l’annonce à partir du texte de l’offre ; l’évaluation elle-même se lance ensuite depuis l’annonce" onClick={() => void create(f)}>
-                        {creating === f.id ? <span className="spinner" style={{ width: 12, height: 12 }} /> : <Sparkles size={12} />} Créer l’annonce
+                      <button className="btn sm primary" disabled={creating.has(f.id)} title="Crée l’annonce à partir du texte de l’offre, sans quitter la veille (tu peux en créer plusieurs d’affilée) ; l’évaluation se lance ensuite depuis l’annonce" onClick={() => void create(f)}>
+                        {creating.has(f.id) ? <span className="spinner" style={{ width: 12, height: 12 }} /> : <Sparkles size={12} />} Créer l’annonce
                       </button>
                     )}
                     {f.status === 'ignored' ? (

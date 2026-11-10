@@ -32,6 +32,8 @@ const api: ApplyDeskApi = {
   },
   mailSaveSettings: (patch) => ipcRenderer.invoke('mail:settings', patch),
   mailConnect: () => ipcRenderer.invoke('mail:connect'),
+  mailListAppleAccounts: () => ipcRenderer.invoke('mail:apple-accounts'),
+  mailAddAppleAccount: (name) => ipcRenderer.invoke('mail:apple-add', name),
   mailDisconnect: (accountId) => ipcRenderer.invoke('mail:disconnect', accountId),
   mailToggleAccount: (accountId, enabled) => ipcRenderer.invoke('mail:toggle', accountId, enabled),
   mailRunNow: () => ipcRenderer.invoke('mail:run'),

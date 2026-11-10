@@ -496,8 +496,17 @@ export const MAIL_KIND_LABELS: Record<MailKind, string> = {
 
 export type MailFolder = 'inbox' | 'junkemail';
 
+/** An account configured in the macOS Mail app. */
+export interface AppleMailAccount {
+  name: string;
+  addresses: string[];
+  enabled: boolean;
+}
+
 export interface MailAccount {
-  id: string;                        // Microsoft account object id
+  id: string;                        // Microsoft account object id, or 'applemail:<account name>'
+  provider?: 'graph' | 'apple_mail'; // absent = graph (accounts connected before the Mail app source existed)
+  apple_account?: string;            // apple_mail: name of the account in Mail
   address: string;
   name: string;
   enabled: boolean;
@@ -638,6 +647,8 @@ export interface ApplyDeskApi {
   // mailbox (Outlook)
   mailSaveSettings(patch: MailSettingsPatch): Promise<MailState>;
   mailConnect(): Promise<MailAccount>;                              // opens the Microsoft sign-in page in the browser
+  mailListAppleAccounts(): Promise<AppleMailAccount[]>;             // accounts configured in the macOS Mail app
+  mailAddAppleAccount(name: string): Promise<MailState>;
   mailDisconnect(accountId: string): Promise<MailState>;
   mailToggleAccount(accountId: string, enabled: boolean): Promise<MailState>;
   mailRunNow(): Promise<MailRunSummary>;
