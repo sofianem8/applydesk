@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Briefcase, BriefcaseBusiness, Building2, Calendar, ExternalLink, FileText, Globe, Languages, MapPin, MessageSquarePlus, Mic, Sparkles, Wand2 } from 'lucide-react';
+import { BriefcaseBusiness, ExternalLink, FileText, MessageSquarePlus, Mic, Sparkles, Wand2 } from 'lucide-react';
 import type { Answer, AppState, GenerateOptions, Job, JobStatus, ProfileInfo, ProgressEvent, Settings, TaskKind, EnvCheck } from '@shared/types';
 import { JOB_STATUS_LABELS } from '@shared/types';
 import { api, isMock } from './api';
@@ -15,6 +15,7 @@ import { WatchView } from './components/WatchView';
 import { DashboardView } from './components/DashboardView';
 import { MailView } from './components/MailView';
 import { formatDuration } from './components/ui';
+import { JobFacts } from './components/JobFacts';
 
 type Tab = 'annonce' | 'evaluation' | 'candidature' | 'entretien' | 'precisions';
 type JobTask = 'evaluate' | 'generate' | 'interview';
@@ -146,6 +147,7 @@ export function App() {
   const job = useMemo(() => state?.jobs.find((j) => j.id === selectedId) ?? null, [state, selectedId]);
   const prog = job ? progress[job.id] : undefined;
   const busy = !!prog;
+  const running = useMemo(() => Object.fromEntries(Object.entries(progress).map(([id, p]) => [id, p.task])), [progress]);
 
   const patchJob = (updated: Job) => setState((s) => (s ? { ...s, jobs: s.jobs.map((j) => (j.id === updated.id ? updated : j)) } : s));
 
@@ -247,7 +249,7 @@ export function App() {
 
   return (
     <div className="app">
-      <Sidebar jobs={state?.jobs ?? []} selectedId={view === 'jobs' ? selectedId : null} onSelect={(id) => { setView('jobs'); setSelectedId(id); }} onNew={() => { setView('jobs'); void newJob(); }} onSettings={() => setShowSettings(true)} onProfile={() => setShowProfile(true)} profile={profile} watchActive={view === 'watch'} onWatch={() => setView('watch')} dashboardActive={view === 'dashboard'} onDashboard={() => setView('dashboard')} mailActive={view === 'mail'} onMail={() => setView('mail')} mailPending={mailPending} />
+      <Sidebar jobs={state?.jobs ?? []} selectedId={view === 'jobs' ? selectedId : null} onSelect={(id) => { setView('jobs'); setSelectedId(id); }} onNew={() => { setView('jobs'); void newJob(); }} onSettings={() => setShowSettings(true)} onProfile={() => setShowProfile(true)} profile={profile} watchActive={view === 'watch'} onWatch={() => setView('watch')} dashboardActive={view === 'dashboard'} onDashboard={() => setView('dashboard')} mailActive={view === 'mail'} onMail={() => setView('mail')} mailPending={mailPending} running={running} />
       {view === 'dashboard' && state ? (
         <DashboardView jobs={state.jobs} watch={state.watch} onOpenJob={(id) => { setView('jobs'); setSelectedId(id); setTab('annonce'); }} />
       ) : view === 'mail' && state ? (
@@ -325,31 +327,6 @@ export function App() {
                 <div style={{ minWidth: 0 }}>
                   <h1>{meta?.title || job.title || 'Nouvelle annonce'}</h1>
                   <div className="company">{meta?.company || job.company || 'Entreprise à préciser'}</div>
-                  {meta && (
-                    <div className="meta-chips">
-                      <span className="chip">
-                        <MapPin size={12} /> {meta.location}
-                      </span>
-                      <span className="chip">
-                        <Briefcase size={12} /> {meta.contract} · {meta.seniority}
-                      </span>
-                      <span className="chip">
-                        <Building2 size={12} /> {meta.company_type}
-                      </span>
-                      <span className="chip">
-                        <Languages size={12} /> {meta.languages_required.join(', ') || '—'}
-                      </span>
-                      <span className="chip">
-                        <Globe size={12} /> {meta.remote}
-                      </span>
-                      {meta.deadline && (
-                        <span className="chip warn">
-                          <Calendar size={12} /> {meta.deadline}
-                        </span>
-                      )}
-                      {meta.salary_stated && <span className="chip accent">{meta.salary_stated}</span>}
-                    </div>
-                  )}
                 </div>
                 <div className="row">
                   {job.source_url && (
@@ -364,6 +341,7 @@ export function App() {
                   )}
                 </div>
               </header>
+              {meta && <JobFacts meta={meta} />}
 
               {prog && (
                 <div className="progress" style={{ flexDirection: 'column', alignItems: 'stretch' }}>

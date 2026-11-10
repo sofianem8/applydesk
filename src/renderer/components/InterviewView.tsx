@@ -285,6 +285,7 @@ function TopicsCard({ topics }: { topics: InterviewPrep['topics_to_prepare'] }) 
     <Card title="Sujets à réviser" icon={<BookOpen size={15} />} hint="Tirés des exigences de l’annonce et des écarts du profil : pourquoi le sujet va sortir, quoi réviser exactement">
       {topics.length === 0 && <p className="muted small">Aucun sujet à réviser identifié.</p>}
       {topics.length > 0 && (
+        <div className="tbl-wrap">
         <table className="tbl">
           <thead>
             <tr>
@@ -309,6 +310,7 @@ function TopicsCard({ topics }: { topics: InterviewPrep['topics_to_prepare'] }) 
             ))}
           </tbody>
         </table>
+        </div>
       )}
     </Card>
   );

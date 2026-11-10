@@ -518,7 +518,9 @@ body.in-browser .sidebar {
 .content {
   flex: 1;
   min-height: 0;
+  min-width: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 24px 28px 48px;
 }
 
@@ -533,19 +535,119 @@ body.in-browser .sidebar {
   justify-content: space-between;
   align-items: flex-start;
   gap: 16px;
-  margin-bottom: 18px;
+  margin-bottom: 14px;
+}
+
+.job-header > div:first-child {
+  min-width: 0;
 }
 
 .job-header h1 {
-  font-size: 22px;
+  font-size: 24px;
   font-weight: 700;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.022em;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
 }
 
 .job-header .company {
   color: var(--text-2);
   font-size: 14px;
-  margin-top: 2px;
+  font-weight: 500;
+  margin-top: 4px;
+}
+
+.job-header-actions {
+  flex: none;
+  padding-top: 2px;
+}
+
+a.btn,
+a.btn:hover {
+  text-decoration: none;
+}
+
+/* ---------- key facts of a posting ---------- */
+.job-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 8px;
+  margin-bottom: 18px;
+  min-width: 0;
+}
+
+.fact {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  text-align: left;
+  padding: 9px 12px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  color: var(--text);
+  font: inherit;
+  cursor: default;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.fact:hover {
+  border-color: var(--border-2);
+}
+
+.fact.wide {
+  grid-column: 1 / -1;
+}
+
+.fact-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.fact-value {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.fact.open .fact-value {
+  -webkit-line-clamp: unset;
+  display: block;
+}
+
+.fact.warn {
+  background: var(--amber-soft);
+  border-color: transparent;
+}
+.fact.warn .fact-label {
+  color: var(--amber);
+}
+
+.fact.accent {
+  background: var(--accent-soft);
+  border-color: transparent;
+}
+.fact.accent .fact-label {
+  color: var(--accent);
+}
+
+.fact-missing {
+  grid-column: 1 / -1;
+  font-size: 11.5px;
+  color: var(--text-3);
 }
 
 .meta-chips {
@@ -566,9 +668,13 @@ body.in-browser .sidebar {
   font-size: 12px;
   color: var(--text-2);
   white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .chip svg {
+  flex: none;
   color: var(--text-3);
 }
 
@@ -2287,3 +2393,141 @@ table.tbl {
   min-width: 0;
 }
 .search-field:focus-within { border-color: var(--accent); }
+
+/* ---------- AI task in flight, in the job list ---------- */
+.job-item.running {
+  position: relative;
+  overflow: hidden;
+  padding-bottom: 12px;
+}
+
+.job-item.running::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background: linear-gradient(100deg, transparent 20%, var(--accent-soft) 45%, rgba(139, 92, 246, 0.16) 55%, transparent 80%);
+  background-size: 250% 100%;
+  animation: ji-sweep 2.2s ease-in-out infinite;
+}
+
+.job-item.running:not(.scored)::before {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.job-item.running::before {
+  animation: ji-pulse 1.4s ease-in-out infinite;
+}
+
+.job-item .ji-running {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.job-item.active .ji-running {
+  color: #fff;
+}
+
+.ji-spinner {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  border-right-color: transparent;
+  animation: spin 0.8s linear infinite;
+  flex: none;
+}
+
+/* indeterminate bar in place of the score meter */
+.job-item.running .ji-meter {
+  background: var(--accent-soft);
+}
+.job-item.running .ji-meter::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 35%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--accent), #8b5cf6);
+  animation: ji-indeterminate 1.3s ease-in-out infinite;
+}
+.job-item.running.active .ji-meter::after {
+  background: #fff;
+}
+
+.job-group-title .jg-running {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 0 var(--accent);
+  animation: jg-ping 1.4s ease-out infinite;
+  margin-left: 6px;
+}
+
+@keyframes ji-sweep {
+  from { background-position: 120% 0; }
+  to { background-position: -120% 0; }
+}
+
+@keyframes ji-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+@keyframes ji-indeterminate {
+  0% { left: -35%; }
+  100% { left: 100%; }
+}
+
+@keyframes jg-ping {
+  0% { box-shadow: 0 0 0 0 rgba(91, 141, 255, 0.6); }
+  100% { box-shadow: 0 0 0 7px rgba(91, 141, 255, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .job-item.running::after,
+  .job-item.running::before,
+  .job-group-title .jg-running {
+    animation: none;
+  }
+  .job-item.running .ji-meter::after {
+    animation-duration: 3s;
+  }
+}
+
+/* moving bar along the top of the in-flight task card */
+.progress {
+  position: relative;
+  overflow: hidden;
+}
+.progress::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -35%;
+  width: 35%;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--accent), #8b5cf6, transparent);
+  animation: ji-indeterminate 1.6s ease-in-out infinite;
+}
+
+/* wide tables scroll on their own instead of pushing the page sideways */
+.tbl-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.card {
+  min-width: 0;
+}

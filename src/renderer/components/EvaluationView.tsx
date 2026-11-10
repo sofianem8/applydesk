@@ -273,6 +273,7 @@ export function EvaluationView({
 
       <Card title="Packages probables" icon={<BadgeEuro size={15} />}>
         <Callout kind="warn">{ev.packages.note}</Callout>
+        <div className="tbl-wrap">
         <table className="tbl">
           <thead>
             <tr>
@@ -310,6 +311,7 @@ export function EvaluationView({
             ))}
           </tbody>
         </table>
+        </div>
         <p className="muted small" style={{ marginTop: 8 }}>
           Mensuels calculés au milieu de la fourchette : brut ÷ nombre de mois, net après cotisations sociales, puis après impôt sur le revenu (personne seule, barème du pays de l’offre). Estimations à confirmer avec un simulateur officiel.
         </p>
@@ -318,6 +320,7 @@ export function EvaluationView({
             <h3 className="small muted" style={{ margin: '16px 0 6px' }}>
               Avantages probables
             </h3>
+            <div className="tbl-wrap">
             <table className="tbl">
               <thead>
                 <tr>
@@ -340,12 +343,14 @@ export function EvaluationView({
                 ))}
               </tbody>
             </table>
+            </div>
             {ev.packages.total_package_note && <div className="quote" style={{ marginTop: 10 }}>{ev.packages.total_package_note}</div>}
           </>
         )}
       </Card>
 
       <Card title="Comparaison avec le poste actuel" icon={<ArrowLeftRight size={15} />} hint={ev.comparison.current_job_label}>
+        <div className="tbl-wrap">
         <table className="tbl">
           <thead>
             <tr>
@@ -366,9 +371,11 @@ export function EvaluationView({
             ))}
           </tbody>
         </table>
+        </div>
       </Card>
 
       <Card title="Trajectoire par paliers de 2 ans" icon={<TrendingUp size={15} />}>
+        <div className="tbl-wrap">
         <table className="tbl">
           <thead>
             <tr>
@@ -391,6 +398,7 @@ export function EvaluationView({
             ))}
           </tbody>
         </table>
+        </div>
         <div className="grid-2" style={{ marginTop: 14 }}>
           <div>
             <h3 className="small muted" style={{ marginBottom: 6 }}>

@@ -1,5 +1,6 @@
 import { useMemo, useState, type CSSProperties } from 'react';
 import { BriefcaseBusiness, ChevronRight, LayoutDashboard, Mail, Plus, Radar, Search, Settings } from 'lucide-react';
+import type { TaskKind } from '@shared/types';
 import type { Job, JobStatus, ProfileInfo } from '@shared/types';
 import { JOB_STATUS_LABELS } from '@shared/types';
 import { formatDate, scoreClass } from './ui';
@@ -16,6 +17,12 @@ const STATUS_HUE: Record<JobStatus, number> = {
   offre: 140,
   refus: 4,
   abandonne: 0,
+};
+
+const RUNNING_LABEL: Partial<Record<TaskKind, string>> = {
+  evaluate: 'Évaluation en cours',
+  generate: 'CV et lettre en cours',
+  interview: 'Préparation d’entretien',
 };
 
 /** Continuous score hue: red (≤ 30) → amber (~50) → green (≥ 80). */
@@ -50,6 +57,7 @@ export function Sidebar({
   mailActive,
   onMail,
   mailPending,
+  running = {},
 }: {
   jobs: Job[];
   selectedId: string | null;
@@ -65,6 +73,8 @@ export function Sidebar({
   mailActive: boolean;
   onMail: () => void;
   mailPending: number;
+  /** jobs with an AI task in flight (evaluation, generation, interview prep) */
+  running?: Record<string, TaskKind>;
 }) {
   const [q, setQ] = useState('');
   const [collapsed, setCollapsed] = useState<Set<JobStatus>>(loadCollapsed);
@@ -140,25 +150,35 @@ export function Sidebar({
               <ChevronRight size={12} className="jg-chevron" />
               <span className="jg-dot" />
               {JOB_STATUS_LABELS[g.status]}
+              {collapsed.has(g.status) && !searching && g.items.some((j) => running[j.id]) && <span className="jg-running" title="Traitement en cours dans cette section" />}
               <span className="jg-count">{g.items.length}</span>
             </button>
             {(!collapsed.has(g.status) || searching) && g.items.map((j) => {
               const ev = j.evaluations[0];
               const score = ev?.derived.overall;
+              const task = running[j.id];
               const style = score != null ? ({ '--h': scoreHue(score), '--pct': `${Math.min(100, Math.max(0, score))}%` } as CSSProperties) : undefined;
               return (
                 <button
                   key={j.id}
-                  className={`job-item ${score != null ? 'scored' : ''} ${j.id === selectedId ? 'active' : ''}`}
+                  className={`job-item ${score != null ? 'scored' : ''} ${task ? 'running' : ''} ${j.id === selectedId ? 'active' : ''}`}
+                  aria-busy={!!task}
                   style={style}
                   onClick={() => onSelect(j.id)}
                 >
                   <span className="ji-title">{j.title || 'Annonce sans titre'}</span>
                   {score != null ? <span className={`score-pill ${scoreClass(score)}`}>{score}</span> : <span className="score-pill" style={{ opacity: 0.6 }}>—</span>}
-                  <span className="ji-sub">
-                    {j.company || 'Entreprise inconnue'} · {formatDate(j.created_at)}
-                  </span>
-                  {score != null && <span className="ji-meter" aria-hidden />}
+                  {task ? (
+                    <span className="ji-sub ji-running">
+                      <span className="ji-spinner" aria-hidden />
+                      {RUNNING_LABEL[task] ?? 'Traitement en cours'}…
+                    </span>
+                  ) : (
+                    <span className="ji-sub">
+                      {j.company || 'Entreprise inconnue'} · {formatDate(j.created_at)}
+                    </span>
+                  )}
+                  {(score != null || task) && <span className="ji-meter" aria-hidden />}
                 </button>
               );
             })}
