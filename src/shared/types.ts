@@ -7,6 +7,7 @@ export type JobStatus =
   | 'genere'         // CV + letter generated
   | 'envoye'         // application sent
   | 'entretien'      // interview stage
+  | 'offre'          // job offer received
   | 'refus'          // rejected
   | 'abandonne';     // dropped by the user
 
@@ -16,6 +17,7 @@ export const JOB_STATUS_LABELS: Record<JobStatus, string> = {
   genere: 'Dossier prêt',
   envoye: 'Envoyée',
   entretien: 'Entretien',
+  offre: 'Offre reçue',
   refus: 'Refus',
   abandonne: 'Abandonné',
 };
@@ -339,6 +341,9 @@ export interface Job {
   projects_selected: string[];  // vault paths of the projects the user wants used in the dossier
   interviews: InterviewRun[];
   answers: Answer[];
+  /** Every status change, oldest first (used by the dashboard to know when an application was sent, an interview obtained…).
+   *  `inferred` marks entries rebuilt from created_at / updated_at for jobs older than this history. */
+  status_history?: Array<{ status: JobStatus; at: string; inferred?: boolean }>;
 }
 
 /** Where the facts about the candidate come from. The Obsidian sheet is one source among others; the app works without it. */

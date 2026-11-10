@@ -85,7 +85,7 @@ export function loadState(): AppState {
         running: false, // a check never survives a restart
       },
       settings: { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) },
-      jobs: Array.isArray(parsed.jobs) ? (parsed.jobs as Job[]).map((j) => ({ ...j, reading_selected: Array.isArray(j.reading_selected) ? j.reading_selected : [], projects_selected: Array.isArray(j.projects_selected) ? j.projects_selected : [], interviews: Array.isArray(j.interviews) ? j.interviews : [], answers: Array.isArray(j.answers) ? j.answers : [] })) : [],
+      jobs: Array.isArray(parsed.jobs) ? (parsed.jobs as Job[]).map((j) => ({ ...j, reading_selected: Array.isArray(j.reading_selected) ? j.reading_selected : [], projects_selected: Array.isArray(j.projects_selected) ? j.projects_selected : [], interviews: Array.isArray(j.interviews) ? j.interviews : [], answers: Array.isArray(j.answers) ? j.answers : [], status_history: Array.isArray(j.status_history) ? j.status_history : inferHistory(j) })) : [],
     };
   } catch {
     state = { settings: { ...DEFAULT_SETTINGS }, jobs: [], watch: JSON.parse(JSON.stringify(DEFAULT_WATCH)) as WatchState };
@@ -155,10 +155,21 @@ export function getJob(id: string): Job {
   return job;
 }
 
+/** Jobs created before the status history existed: the creation date, then the current status at the last update. */
+function inferHistory(j: Job): NonNullable<Job['status_history']> {
+  const h: NonNullable<Job['status_history']> = [{ status: 'nouveau', at: j.created_at, inferred: true }];
+  if (j.status !== 'nouveau') h.push({ status: j.status, at: j.updated_at || j.created_at, inferred: true });
+  return h;
+}
+
 export function upsertJob(job: Job): Job {
   const st = loadState();
   const i = st.jobs.findIndex((j) => j.id === job.id);
-  job.updated_at = new Date().toISOString();
+  const now = new Date().toISOString();
+  job.updated_at = now;
+  const history = Array.isArray(job.status_history) ? [...job.status_history] : [];
+  if (!history.length || history[history.length - 1].status !== job.status) history.push({ status: job.status, at: now });
+  job.status_history = history;
   if (i >= 0) st.jobs[i] = job;
   else st.jobs.unshift(job);
   syncFindingsWithJob(st.watch, job);

@@ -12,6 +12,7 @@ import { PrecisionsView } from './components/PrecisionsView';
 import { SettingsModal } from './components/Modals';
 import { ProfileSetup } from './components/ProfileSetup';
 import { WatchView } from './components/WatchView';
+import { DashboardView } from './components/DashboardView';
 import { formatDuration } from './components/ui';
 
 type Tab = 'annonce' | 'evaluation' | 'candidature' | 'entretien' | 'precisions';
@@ -32,7 +33,7 @@ export function App() {
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
-  const [view, setView] = useState<'jobs' | 'watch'>('jobs');
+  const [view, setView] = useState<'jobs' | 'watch' | 'dashboard'>('jobs');
   const [env, setEnv] = useState<EnvCheck | null>(null);
   const refreshEnv = useCallback(() => api.checkEnv().then(setEnv).catch(() => undefined), []);
   const [profile, setProfile] = useState<ProfileInfo | null>(null);
@@ -226,8 +227,10 @@ export function App() {
 
   return (
     <div className="app">
-      <Sidebar jobs={state?.jobs ?? []} selectedId={view === 'jobs' ? selectedId : null} onSelect={(id) => { setView('jobs'); setSelectedId(id); }} onNew={() => { setView('jobs'); void newJob(); }} onSettings={() => setShowSettings(true)} onProfile={() => setShowProfile(true)} profile={profile} watchActive={view === 'watch'} onWatch={() => setView('watch')} />
-      {view === 'watch' && state ? (
+      <Sidebar jobs={state?.jobs ?? []} selectedId={view === 'jobs' ? selectedId : null} onSelect={(id) => { setView('jobs'); setSelectedId(id); }} onNew={() => { setView('jobs'); void newJob(); }} onSettings={() => setShowSettings(true)} onProfile={() => setShowProfile(true)} profile={profile} watchActive={view === 'watch'} onWatch={() => setView('watch')} dashboardActive={view === 'dashboard'} onDashboard={() => setView('dashboard')} />
+      {view === 'dashboard' && state ? (
+        <DashboardView jobs={state.jobs} watch={state.watch} onOpenJob={(id) => { setView('jobs'); setSelectedId(id); setTab('annonce'); }} />
+      ) : view === 'watch' && state ? (
         <WatchView initial={state.watch} jobs={state.jobs} onOpenJob={(id) => { setView('jobs'); setSelectedId(id); setTab('evaluation'); }} onJobsChanged={() => void refresh()} />
       ) : (
       <main className="main">

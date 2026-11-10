@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
-import { Compass, Plus, Radar, Search, Settings } from 'lucide-react';
+import { Compass, LayoutDashboard, Plus, Radar, Search, Settings } from 'lucide-react';
 import type { Job, JobStatus, ProfileInfo } from '@shared/types';
 import { JOB_STATUS_LABELS } from '@shared/types';
 import { formatDate, scoreClass } from './ui';
 
-const GROUP_ORDER: JobStatus[] = ['nouveau', 'evalue', 'genere', 'envoye', 'entretien', 'refus', 'abandonne'];
+const GROUP_ORDER: JobStatus[] = ['nouveau', 'evalue', 'genere', 'envoye', 'entretien', 'offre', 'refus', 'abandonne'];
 
 export function Sidebar({
   jobs,
@@ -16,6 +16,8 @@ export function Sidebar({
   profile,
   watchActive,
   onWatch,
+  dashboardActive,
+  onDashboard,
 }: {
   jobs: Job[];
   selectedId: string | null;
@@ -26,6 +28,8 @@ export function Sidebar({
   profile: ProfileInfo | null;
   watchActive: boolean;
   onWatch: () => void;
+  dashboardActive: boolean;
+  onDashboard: () => void;
 }) {
   const [q, setQ] = useState('');
   const groups = useMemo(() => {
@@ -54,6 +58,10 @@ export function Sidebar({
         </button>
       </div>
       <div style={{ padding: '0 8px 6px' }}>
+        <button className={`job-item ${dashboardActive ? 'active' : ''}`} onClick={onDashboard} style={{ gridTemplateColumns: 'auto 1fr' }}>
+          <LayoutDashboard size={15} style={{ alignSelf: 'center' }} />
+          <span className="ji-title">Tableau de bord</span>
+        </button>
         <button className={`job-item ${watchActive ? 'active' : ''}`} onClick={onWatch} style={{ gridTemplateColumns: 'auto 1fr' }}>
           <Radar size={15} style={{ alignSelf: 'center' }} />
           <span className="ji-title">Veille des offres</span>

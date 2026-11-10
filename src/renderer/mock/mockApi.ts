@@ -39,7 +39,7 @@ export function createMockApi(): BoussoleApi {
     log: ['Site B : vérification anti-robot, à ouvrir manuellement'],
   };
   const watchListeners = new Set<(s: WatchState) => void>();
-  const jobs: Job[] = [sampleJob()];
+  const jobs: Job[] = [sampleJob(), ...demoJobs()];
   const emit = (e: ProgressEvent) => listeners.forEach((l) => l(e));
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   const find = (id: string) => {
@@ -80,7 +80,9 @@ export function createMockApi(): BoussoleApi {
     },
     async updateJob(id, patch) {
       const j = find(id);
-      Object.assign(j, patch, { updated_at: new Date().toISOString() });
+      const now = new Date().toISOString();
+      if (patch.status && patch.status !== j.status) j.status_history = [...(j.status_history ?? []), { status: patch.status, at: now }];
+      Object.assign(j, patch, { updated_at: now });
       return j;
     },
     async deleteJob(id) {
@@ -230,4 +232,37 @@ export function createMockApi(): BoussoleApi {
       return () => listeners.delete(cb);
     },
   };
+}
+
+/** Extra jobs spread over the last weeks so the dashboard has something to draw in the browser harness. */
+function demoJobs(): Job[] {
+  const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+  const rows: Array<[string, string, Job['status'], number, number, Array<[Job['status'], number]>]> = [
+    ['Northwind Conseil', 'Digital Transformation Consultant', 'entretien', 72, 40, [['envoye', 36], ['entretien', 20]]],
+    ['Contoso Advisory', 'Finance Transformation Consultant', 'refus', 64, 35, [['envoye', 33], ['refus', 18]]],
+    ['Fabrikam Space', 'Product Delivery Manager', 'envoye', 58, 28, [['envoye', 25]]],
+    ['Tailspin Services', 'Strategy and Transformation Analyst', 'envoye', 61, 22, [['envoye', 19]]],
+    ['Administration exemple', 'Analyste chef de projet', 'envoye', 77, 9, [['envoye', 6]]],
+    ['Adventure Works', 'Research Program', 'abandonne', 54, 12, [['abandonne', 10]]],
+    ['Woodgrove Bank', 'Automation Lead', 'offre', 81, 45, [['envoye', 42], ['entretien', 30], ['offre', 4]]],
+    ['Litware Bank', 'Low-code Developer', 'evalue', 49, 3, []],
+    ['Proseware Telecom', 'Business Analyst', 'genere', 68, 2, []],
+    ['Lucerne Legal', 'Process Automation Consultant', 'nouveau', 0, 1, []],
+  ];
+  return rows.map(([company, title, status, score, created, steps], i) => {
+    const base = sampleJob();
+    const ev = base.evaluations[0];
+    return {
+      ...base,
+      id: `demo-${i}`,
+      company,
+      title,
+      status,
+      created_at: day(created),
+      updated_at: day(steps.length ? steps[steps.length - 1][1] : created),
+      evaluations: score ? [{ ...ev, created_at: day(created - 1), derived: { ...ev.derived, overall: score } }] : [],
+      generations: ['genere', 'envoye', 'entretien', 'offre', 'refus'].includes(status) ? base.generations : [],
+      status_history: [{ status: 'nouveau' as const, at: day(created) }, ...steps.map(([s, d]) => ({ status: s, at: day(d) }))],
+    };
+  });
 }
