@@ -29,6 +29,7 @@ Date du jour : {{TODAY}}. Session non interactive (`claude -p`, liste blanche d'
 {{PROJECTS_SELECTED}}
 
   Pour chaque projet retenu, lire sa note (outil Read) avant d'écrire : la puce ou la phrase doit refléter le statut réel et respecter `confidentiality` (`anonymiser` : pas de nom de client ni de détail interne ; `interne` : ne pas citer). Un projet personnel est présenté comme tel (par ex. une section « Projets personnels » ou une mention dans la lettre), jamais comme une réalisation d'employeur. Rien n'est inventé au-delà de la note.
+  Un projet personnel (application, site, outil…) est décrit par **ce qu'il fait et son statut réel**, pas par son nom, que le recruteur ne connaît pas. Écrire par ex. « une application mobile de suivi sportif, publiée sur l'App Store » / « a fitness-tracking mobile app, published on the App Store » ; le nom peut suivre entre parenthèses, au plus. Ne le mentionner que s'il sert le poste (sens produit, compétence technique demandée, concevoir et livrer seul, esprit entrepreneurial) ; sinon ne pas le citer, y compris dans les centres d'intérêt.
 - **Mail d'accompagnement** : {{COVER_EMAIL}}
 - **Signature** : `{{SIGNATURE_IMAGE}}`. Si c'est un chemin de fichier, ajouter `"signature_image": "<ce chemin>"` dans la spec : le moteur insère l'image entre la formule de politesse et le nom dactylographié.
 - **Instructions de l'utilisateur** (prioritaires sur les choix par défaut, jamais sur les règles de véracité) :
