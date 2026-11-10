@@ -171,7 +171,7 @@ export interface ReadingSuggestion {
   status: 'lu' | 'en cours' | 'non commencé';   // as recorded in the library, never embellished
   relevance: number;                             // 1..5
   why: string;                                   // the link with the posting, one sentence
-  cv_line: string;                               // how to phrase it on the CV / in the letter, honestly
+  cv_line: string;                               // CV note: why it fits the posting (+ a precise anecdote, fact or exact quote from the book when there is one), honest status
 }
 
 export interface Pitch {
