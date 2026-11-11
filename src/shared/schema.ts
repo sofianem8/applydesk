@@ -335,7 +335,7 @@ export const WATCH_TRIAGE_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['id', 'match', 'fit', 'match_basis', 'reason', 'title_clean', 'company', 'location', 'kind', 'deadline', 'grade', 'reference', 'summary', 'duplicate_of'],
+        required: ['id', 'match', 'fit', 'match_basis', 'reason', 'title_clean', 'company', 'location', 'kind', 'deadline', 'event_date', 'grade', 'reference', 'summary', 'duplicate_of'],
         properties: {
           id: str,
           match: { type: 'boolean' },
@@ -345,8 +345,9 @@ export const WATCH_TRIAGE_SCHEMA = {
           title_clean: str,
           company: str,
           location: str,
-          kind: { type: 'string', enum: ['offre', 'concours'] },
-          deadline: str,      // YYYY-MM-DD or ''
+          kind: { type: 'string', enum: ['offre', 'concours', 'evenement'] },
+          deadline: str,      // YYYY-MM-DD or '' (event: registration deadline)
+          event_date: str,    // event: YYYY-MM-DD of the event, else ''
           grade: str,
           reference: str,
           summary: str,
@@ -399,11 +400,13 @@ export const WATCH_DETAILS_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['id', 'kind', 'deadline', 'grade', 'contract', 'organisation', 'reference', 'summary', 'conditions'],
+        required: ['id', 'kind', 'deadline', 'event_date', 'event_format', 'grade', 'contract', 'organisation', 'reference', 'summary', 'conditions'],
         properties: {
           id: str,
-          kind: { type: 'string', enum: ['offre', 'concours'] },
-          deadline: str,      // YYYY-MM-DD or ''
+          kind: { type: 'string', enum: ['offre', 'concours', 'evenement'] },
+          deadline: str,      // YYYY-MM-DD or '' (event: registration deadline)
+          event_date: str,    // event: YYYY-MM-DD of the event, else ''
+          event_format: str,  // event: présentiel / en ligne / hybride, venue
           grade: str,
           contract: str,
           organisation: str,

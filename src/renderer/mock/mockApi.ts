@@ -37,7 +37,7 @@ export function createMockApi(): ApplyDeskApi {
     decision: 'match', decision_reason: 'Correspond à la recherche', fit: 70, match_basis: 'les_deux', status: 'new', job_id: null, score: null, error: null, ...extra,
   });
   const watch: WatchState = {
-    sites: [site('site-a', 'Site A', 'rss'), site('site-b', 'Site B', 'generic'), site('site-c', 'Portail public C', 'generic')],
+    sites: [site('site-a', 'Site A', 'rss'), site('site-b', 'Site B', 'generic'), site('site-c', 'Portail public C', 'generic'), { ...site('site-d', 'Agenda emploi D', 'generic'), events: true }],
     criteria: { description: '', keywords_include: [], keywords_exclude: [], locations: [], min_score: 65, auto_evaluate: false, auto_generate: false, generate_lang: 'auto', with_email: false, schedule_mode: 'times', schedule_hours: [8, 10, 12, 14, 16, 18, 20], interval_hours: 6, max_auto_per_day: 5, reminder_days: [7, 2] },
     findings: [
       finding('f1', 'site-a', 'Consultant(e) automatisation', 'Exemple Conseil', { fit: 82 }),
@@ -45,6 +45,7 @@ export function createMockApi(): ApplyDeskApi {
       finding('f3', 'site-b', 'Analyste fonctionnel', 'Contoso', { decision: 'no_match', fit: 35, decision_reason: 'Hors cible' }),
       finding('f4', 'site-c', 'Concours administrateur (AD 5)', 'Institution C', { kind: 'concours', deadline: day(5).slice(0, 10), grade: 'AD 5', fit: 68 }),
       finding('f5', 'site-c', 'Chargé(e) de mission numérique', 'Administration C', { kind: 'offre', deadline: day(20).slice(0, 10), decision: 'unknown', fit: null }),
+      finding('f7', 'site-d', 'Journée de recrutement conseil & tech', 'Exemple Conseil', { kind: 'evenement', event_date: day(12).slice(0, 10), deadline: day(4).slice(0, 10), event_format: 'présentiel, centre des congrès', summary: 'Entretiens sur place avec une dizaine de cabinets de conseil ; profils juniors et confirmés ; inscription et CV à envoyer à l’avance.', fit: 74 }),
       finding('f6', 'site-b', 'Product Owner', 'Litware', { status: 'ignored', fit: 55, score: 48 }),
     ],
     last_run_at: new Date().toISOString(),

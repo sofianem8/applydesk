@@ -411,7 +411,11 @@ export interface WatchSite {
   notes: string;                     // e.g. "employé de l'État, ressortissant UE, niveau master"
   link_pattern?: string;             // 'generic' only: regular expression the posting links must match (default: /job/, /offre, /poste…)
   public_sector?: boolean;           // competitions / public employer: the triage extracts deadline, grade and subject
+  events?: boolean;                  // recruiting events (job days, fairs, forums, open evenings): findings are events, never evaluated as postings
 }
+
+/** offre = a vacancy, concours = competition / selection procedure (reserve list, exams), evenement = recruiting event (job day, fair, forum). */
+export type FindingKind = 'offre' | 'concours' | 'evenement';
 
 export interface WatchCriteria {
   description: string;               // free text: what the user is looking for (roles, level, sectors, constraints)
@@ -446,8 +450,10 @@ export interface WatchFinding {
   match_basis?: 'criteres' | 'profil' | 'les_deux' | 'aucun' | null; // why it matched: the search criteria, the profile, or both
   backlog?: boolean;                 // already online when the site was first indexed: triaged, but never evaluated automatically
   key?: string;                      // identity on its site (normalised URL, plus the row title when several rows share one link)
-  kind?: 'offre' | 'concours';       // concours = competition / selection procedure (reserve list, exams), offre = a vacancy
-  deadline?: string | null;          // application deadline, ISO date (YYYY-MM-DD)
+  kind?: FindingKind;
+  deadline?: string | null;          // application deadline, ISO date (YYYY-MM-DD); for an event: the registration deadline
+  event_date?: string | null;        // events: first day of the event, ISO date (YYYY-MM-DD)
+  event_format?: string;             // events: présentiel, en ligne, hybride (with the venue when known)
   grade?: string;                    // grade / career / function group (AD 7, FG IV…)
   contract?: string;                 // contract type (fonctionnaire, employé, agent temporaire, contractuel, CDI…)
   reference?: string;                // reference of the notice (EPSO/AD/…/26, SANTE/COM/2026/2223…)
@@ -458,6 +464,7 @@ export interface WatchFinding {
   also_on?: Array<{ site_id: string; url: string }>; // other places where the same posting was seen
   notified_at?: string | null;       // the « new match » notification was sent
   reminders_sent?: number[];         // reminder_days values already notified for the deadline
+  event_reminders_sent?: number[];   // events: reminder_days values already notified for the event day
   status: 'new' | 'queued' | 'evaluated' | 'generated' | 'ignored' | 'error';
   job_id: string | null;
   score: number | null;

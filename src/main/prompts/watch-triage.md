@@ -22,6 +22,13 @@ Deux questions distinctes, à juger **séparément** pour chaque offre :
 - Fonction publique : appliquer les règles décrites dans les notes du site, sans supposition sur le statut ni le niveau.
 - **Concours et postes publics** (sites marqués « secteur public » : institutions, administrations, établissements publics) : `kind` = `concours` pour une procédure de sélection (concours, liste de réserve, sélection d'agents contractuels, appel à manifestation d'intérêt, test d'aptitude), `offre` pour un poste vacant précis (y compris agent temporaire ou contractuel sur un poste donné). Le niveau du poste se lit dans le grade : pour les institutions européennes, AD 5 à AD 8 ou FG IV correspondent en général à un master, AST 3+ ou FG III à un bachelor ; pour une administration nationale, se fier aux notes du site. Écarter les niveaux nettement inférieurs au diplôme du candidat sauf si le profil le justifie. Les experts nationaux détachés exigent d'être employé par une administration nationale : écarter sauf si le profil le permet. Les concours de juristes-linguistes, interprètes, traducteurs exigent des langues précises : écarter si le profil ne les a pas.
 - Pour les postes privés, `kind` = `offre`.
+- **Événements de recrutement** (sites marqués « événements de recrutement », ou toute ligne qui annonce un événement plutôt qu'un poste : journée ou soirée de recrutement, « recruiting day », salon, forum emploi, « job fair », « career day », speed recruiting, afterwork ou portes ouvertes d'un employeur, webinaire de présentation des carrières) : `kind` = `evenement`. Un événement ne se juge pas comme un poste :
+  - `match` vrai quand l'événement est **utile au candidat** : lieu compatible avec `locations` (ou en ligne), employeurs ou secteurs présents en rapport avec `<criteria>` ou avec le profil, public visé qui inclut son niveau (jeunes diplômés et/ou professionnels expérimentés selon le profil). Écarter un événement réservé à un public que le candidat n'est pas (étudiants seulement, stages et alternances seulement, métiers hors cible) ou déjà passé (date antérieure à la date du jour).
+  - `fit` : l'intérêt de l'événement pour ce profil (mêmes repères que pour une offre) ; `match_basis` comme pour une offre.
+  - `event_date` : le jour de l'événement (premier jour s'il dure plusieurs jours) au format `AAAA-MM-JJ`, quand le titre ou l'extrait le donnent ; sinon « ». `deadline` : la date limite d'**inscription** quand elle est indiquée, jamais la date de l'événement.
+  - `summary` : qui organise, qui recrute ou quels métiers, le format (présentiel, en ligne) et ce qu'il faut faire (s'inscrire, apporter un CV).
+  - `grade` et `reference` : « ».
+- Pour une offre ou un concours, `event_date` = « ».
 - `deadline` : la date limite de candidature au format `AAAA-MM-JJ` quand la colonne `date limite` ou l'extrait la donnent explicitement ; sinon « » (ne jamais deviner, ne pas prendre la date de publication).
 - `grade` : grade, groupe de fonctions ou carrière (« AD 7 », « FG IV »…) quand ils sont connus, sinon « ». `reference` : la référence de l'avis quand elle est connue, sinon « ».
 - `summary` : pour une offre retenue (`match` vrai), une phrase (≤ 220 caractères) qui dit **sur quoi elle porte** : domaine, missions principales, et pour un concours la nature des épreuves si l'extrait la donne ; « » pour une offre écartée.
@@ -53,7 +60,7 @@ Deux questions distinctes, à juger **séparément** pour chaque offre :
 
 ## Offres à trier
 
-Chaque ligne : `id | site | titre | lieu | publiée | date limite | infos (secteur public, grade, référence) | extrait`.
+Chaque ligne : `id | site | titre | lieu | publiée | date limite | infos (événements de recrutement, secteur public, grade, référence) | extrait`.
 
 <items>
 {{ITEMS}}

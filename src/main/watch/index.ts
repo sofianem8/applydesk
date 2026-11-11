@@ -177,7 +177,7 @@ async function checkSite(site: WatchSite, summary: WatchRunSummary, toTriage: Ar
         posted_at: it.posted_at,
         first_seen_at: new Date().toISOString(),
         snippet: it.snippet,
-        ...(site.public_sector ? { kind: /concours|competition|s[ée]lection|reserve list|liste de r[ée]serve|epso/i.test(`${it.title} ${site.name}`) ? ('concours' as const) : ('offre' as const) } : {}),
+        ...(site.events ? { kind: 'evenement' as const } : site.public_sector ? { kind: /concours|competition|s[ée]lection|reserve list|liste de r[ée]serve|epso/i.test(`${it.title} ${site.name}`) ? ('concours' as const) : ('offre' as const) } : {}),
         deadline,
         ...(it.grade ? { grade: it.grade } : {}),
         ...(it.contract ? { contract: it.contract } : {}),
@@ -223,7 +223,7 @@ async function checkSite(site: WatchSite, summary: WatchRunSummary, toTriage: Ar
 async function triageNew(toTriage: Array<{ finding: WatchFinding; site: WatchSite }>, summary: WatchRunSummary, runDir: string): Promise<TriageResult | null> {
   if (!toTriage.length) return null;
   const w = getWatch();
-  const inputs: TriageInput[] = toTriage.map(({ finding, site }) => ({ id: finding.id, site: site.name, title: finding.title, location: finding.location, posted: finding.posted_at ?? '', snippet: finding.snippet, deadline: finding.deadline ?? '', grade: finding.grade ?? '', reference: finding.reference ?? '', public_sector: !!site.public_sector }));
+  const inputs: TriageInput[] = toTriage.map(({ finding, site }) => ({ id: finding.id, site: site.name, title: finding.title, location: finding.location, posted: finding.posted_at ?? '', snippet: finding.snippet, deadline: finding.deadline ?? '', grade: finding.grade ?? '', reference: finding.reference ?? '', public_sector: !!site.public_sector, events: !!site.events }));
   // recent postings already triaged (not duplicates themselves): Claude spots the same posting under another title / language
   const triaging = new Set(inputs.map((i) => i.id));
   const siteNames = new Map(w.sites.map((s) => [s.id, s.name]));
@@ -260,21 +260,27 @@ async function triageNew(toTriage: Array<{ finding: WatchFinding; site: WatchSit
         deferred++;
         return { ...f, decision: 'unknown', decision_reason: d.reason, status: 'new' };
       }
-      if (d.match) matches++;
-      if (d.match && d.match_basis === 'profil') profileOnly++;
-      const old = d.match && !recentEnough(f.posted_at);
+      const kind = mergeKind(f.kind, d.kind);
+      const eventDate = d.event_date || f.event_date || null;
+      const past = kind === 'evenement' && (daysUntil(eventDate) ?? 0) < 0;
+      const match = d.match && !past;
+      if (match) matches++;
+      if (match && d.match_basis === 'profil') profileOnly++;
+      const old = match && kind !== 'evenement' && !recentEnough(f.posted_at);
       return {
         ...f,
         title: d.title_clean || f.title,
         company: d.company || f.company,
         location: d.location || f.location,
-        decision: d.match ? 'match' : 'no_match',
-        decision_reason: old ? d.reason + OLD_POSTING_SUFFIX : d.reason,
+        decision: match ? 'match' : 'no_match',
+        decision_reason: old ? d.reason + OLD_POSTING_SUFFIX : past ? `${d.reason}${d.reason ? ' ' : ''}(événement passé)` : d.reason,
         fit: d.fit,
-        match_basis: d.match_basis,
-        status: d.match ? (st.criteria.auto_evaluate && !old && !f.backlog ? 'queued' : 'new') : 'ignored',
-        kind: f.kind === 'concours' || d.kind === 'concours' ? 'concours' : f.kind,
+        match_basis: match ? d.match_basis : 'aucun',
+        // an event is never evaluated as a posting: it waits for the user
+        status: match ? (st.criteria.auto_evaluate && !old && !f.backlog && kind !== 'evenement' ? 'queued' : 'new') : 'ignored',
+        kind,
         deadline: f.deadline || d.deadline || null,
+        ...(eventDate ? { event_date: eventDate } : {}),
         grade: f.grade || d.grade || undefined,
         reference: f.reference || d.reference || undefined,
         summary: d.summary || f.summary,
@@ -297,7 +303,35 @@ function frDate(isoDate: string): string {
 function deadlineLabel(f: WatchFinding): string {
   if (!f.deadline) return '';
   const n = daysUntil(f.deadline);
-  return n == null ? '' : n < 0 ? ` (clos le ${frDate(f.deadline)})` : ` · date limite ${frDate(f.deadline)}${n <= 14 ? ` (J-${n})` : ''}`;
+  const what = f.kind === 'evenement' ? 'inscription avant le' : 'date limite';
+  return n == null ? '' : n < 0 ? ` (${f.kind === 'evenement' ? 'inscriptions closes' : 'clos'} le ${frDate(f.deadline)})` : ` · ${what} ${frDate(f.deadline)}${n <= 14 ? ` (J-${n})` : ''}`;
+}
+
+function eventLabel(f: WatchFinding): string {
+  if (f.kind !== 'evenement' || !f.event_date) return '';
+  const n = daysUntil(f.event_date);
+  return ` · le ${frDate(f.event_date)}${n != null && n >= 0 && n <= 14 ? ` (J-${n})` : ''}${f.event_format ? `, ${f.event_format}` : ''}`;
+}
+
+const KIND_PREFIX: Record<NonNullable<WatchFinding['kind']>, string> = { offre: '', concours: 'Concours : ', evenement: 'Événement : ' };
+
+/** An event found on an event site stays an event; otherwise the strongest signal wins (event, then competition). */
+function mergeKind(current: WatchFinding['kind'], triaged: NonNullable<WatchFinding['kind']>): WatchFinding['kind'] {
+  if (current === 'evenement' || triaged === 'evenement') return 'evenement';
+  if (current === 'concours' || triaged === 'concours') return 'concours';
+  return current ?? (triaged === 'offre' ? undefined : triaged);
+}
+
+/** Still worth showing / reading: the application or registration deadline and the event day are not past. */
+function isOpen(f: WatchFinding): boolean {
+  if (f.deadline && (daysUntil(f.deadline) ?? 0) < 0) return false;
+  if (f.kind === 'evenement' && f.event_date && (daysUntil(f.event_date) ?? 0) < 0) return false;
+  return true;
+}
+
+/** Read first: events and public-sector findings (dates matter most). */
+function priority(f: WatchFinding): boolean {
+  return f.kind === 'evenement' || f.kind === 'concours' || getWatch().sites.some((s) => s.id === f.site_id && s.public_sector);
 }
 
 function visibleMatch(f: WatchFinding): boolean {
@@ -309,8 +343,8 @@ async function enrichMatches(runDir: string): Promise<void> {
   const w = getWatch();
   const sites = new Map(w.sites.map((s) => [s.id, s]));
   const todo = w.findings
-    .filter((f) => visibleMatch(f) && !f.details_at && (f.deadline == null || daysUntil(f.deadline)! >= 0))
-    .sort((a, b) => Number(!!sites.get(b.site_id)?.public_sector) - Number(!!sites.get(a.site_id)?.public_sector) || (b.fit ?? -1) - (a.fit ?? -1))
+    .filter((f) => visibleMatch(f) && !f.details_at && isOpen(f))
+    .sort((a, b) => Number(priority(b)) - Number(priority(a)) || (b.fit ?? -1) - (a.fit ?? -1))
     .slice(0, DETAILS_MAX_PER_RUN);
   if (!todo.length) return;
   addLog(`Lecture de ${todo.length} offre(s) retenue(s) : objet, conditions, date limite…`);
@@ -318,7 +352,7 @@ async function enrichMatches(runDir: string): Promise<void> {
   for (const f of todo) {
     try {
       const text = await fetchPostingText(sites.get(f.site_id), f);
-      inputs.push({ id: f.id, site: sites.get(f.site_id)?.name ?? '', title: f.title, company: f.company, text });
+      inputs.push({ id: f.id, site: sites.get(f.site_id)?.name ?? '', title: f.title, company: f.company, text, event: f.kind === 'evenement' });
     } catch (e) {
       patchFinding(f.id, { details_at: new Date().toISOString() });
       addLog(`Page illisible pour « ${f.title} » : ${errMsg(e)}`);
@@ -331,11 +365,17 @@ async function enrichMatches(runDir: string): Promise<void> {
     st.findings = st.findings.map((f) => {
       const d = res.details.get(f.id);
       if (!d) return f;
+      // an event site keeps its findings as events; a page read as an event leaves the evaluation queue
+      const kind = sites.get(f.site_id)?.events ? 'evenement' : d.kind || f.kind;
+      const eventDate = d.event_date || f.event_date || null;
       return {
         ...f,
         details_at: now,
-        kind: d.kind || f.kind,
+        kind,
+        ...(kind === 'evenement' && f.status === 'queued' ? { status: 'new' as const } : {}),
         deadline: d.deadline || f.deadline || null,
+        ...(eventDate ? { event_date: eventDate } : {}),
+        ...(d.event_format ? { event_format: d.event_format } : {}),
         grade: d.grade || f.grade,
         contract: d.contract || f.contract,
         reference: f.reference || d.reference || undefined,
@@ -362,15 +402,15 @@ async function enrichMatches(runDir: string): Promise<void> {
 
 /** One notification for the matches not announced yet: what it is, where, until when. */
 function notifyNewMatches(): void {
-  const fresh = getWatch().findings.filter((f) => visibleMatch(f) && !f.notified_at && (f.deadline == null || (daysUntil(f.deadline) ?? 0) >= 0));
+  const fresh = getWatch().findings.filter((f) => visibleMatch(f) && !f.notified_at && isOpen(f));
   if (!fresh.length) return;
-  const label = (f: WatchFinding) => `${f.kind === 'concours' ? 'Concours : ' : ''}${f.title}${f.grade ? ` (${f.grade})` : ''} — ${f.company}${deadlineLabel(f)}`;
+  const label = (f: WatchFinding) => `${KIND_PREFIX[f.kind ?? 'offre']}${f.title}${f.grade ? ` (${f.grade})` : ''} — ${f.company}${eventLabel(f)}${deadlineLabel(f)}`;
   if (fresh.length === 1) {
     const f = fresh[0];
     notify(`${label(f)}${f.summary ? `\n${f.summary}` : ''}`);
   } else {
-    const sorted = [...fresh].sort((a, b) => (a.deadline ?? '9999').localeCompare(b.deadline ?? '9999'));
-    notify(`${fresh.length} offres / concours correspondent à ton profil :\n${sorted.slice(0, NOTIFY_LIST_MAX).map(label).join('\n')}${fresh.length > NOTIFY_LIST_MAX ? '\n…' : ''}`);
+    const sorted = [...fresh].sort((a, b) => (a.deadline ?? a.event_date ?? '9999').localeCompare(b.deadline ?? b.event_date ?? '9999'));
+    notify(`${fresh.length} offres, concours ou événements correspondent à ton profil :\n${sorted.slice(0, NOTIFY_LIST_MAX).map(label).join('\n')}${fresh.length > NOTIFY_LIST_MAX ? '\n…' : ''}`);
   }
   const ids = new Set(fresh.map((f) => f.id));
   const now = new Date().toISOString();
@@ -400,13 +440,33 @@ export function deadlineReminders(): void {
     const reached = days.filter((d) => left <= d && !sent.includes(d));
     if (reached.length) due.push({ f, left, marks: reached });
   }
-  if (!due.length) return;
-  for (const { f, left } of due) notify(`Rappel J-${left} : ${f.kind === 'concours' ? 'concours ' : ''}« ${f.title} » — ${f.company}, date limite ${frDate(f.deadline!)}`);
+  // events: a second reminder track on the day of the event itself (separate marks from the registration deadline)
+  const dueEvents: Array<{ f: WatchFinding; left: number; marks: number[] }> = [];
+  for (const f of w.findings) {
+    if (!visibleMatch(f) || f.kind !== 'evenement' || !f.event_date) continue;
+    const left = daysUntil(f.event_date);
+    if (left == null || left < 0) continue;
+    const sent = f.event_reminders_sent ?? [];
+    const reached = days.filter((d) => left <= d && !sent.includes(d));
+    if (reached.length) dueEvents.push({ f, left, marks: reached });
+  }
+  if (!due.length && !dueEvents.length) return;
+  for (const { f, left } of due) {
+    if (f.kind === 'evenement') notify(`Rappel J-${left} : inscription à l’événement « ${f.title} » — ${f.company}, avant le ${frDate(f.deadline!)}${f.event_date ? ` (événement le ${frDate(f.event_date)})` : ''}`);
+    else notify(`Rappel J-${left} : ${f.kind === 'concours' ? 'concours ' : ''}« ${f.title} » — ${f.company}, date limite ${frDate(f.deadline!)}`);
+  }
+  for (const { f, left } of dueEvents) notify(`Rappel : événement « ${f.title} » — ${f.company}, ${left === 0 ? 'aujourd’hui' : left === 1 ? 'demain' : `dans ${left} jours`} (${frDate(f.event_date!)})${f.event_format ? `, ${f.event_format}` : ''}`);
   const marks = new Map(due.map((d) => [d.f.id, d.marks]));
+  const eventMarks = new Map(dueEvents.map((d) => [d.f.id, d.marks]));
   mutate((st) => {
-    st.findings = st.findings.map((f) => (marks.has(f.id) ? { ...f, reminders_sent: [...(f.reminders_sent ?? []), ...marks.get(f.id)!] } : f));
+    st.findings = st.findings.map((f) => {
+      let g = f;
+      if (marks.has(f.id)) g = { ...g, reminders_sent: [...(g.reminders_sent ?? []), ...marks.get(f.id)!] };
+      if (eventMarks.has(f.id)) g = { ...g, event_reminders_sent: [...(g.event_reminders_sent ?? []), ...eventMarks.get(f.id)!] };
+      return g;
+    });
   });
-  addLog(`${due.length} rappel(s) de date limite envoyé(s)`);
+  addLog(`${due.length + dueEvents.length} rappel(s) envoyé(s)${dueEvents.length ? `, dont ${dueEvents.length} pour un jour d’événement` : ''}`);
 }
 
 function autoAllowed(): boolean {
@@ -420,7 +480,7 @@ function autoAllowed(): boolean {
 
 async function processQueued(summary: WatchRunSummary): Promise<void> {
   const queued = getWatch()
-    .findings.filter((f) => f.status === 'queued' && f.decision === 'match' && !f.job_id)
+    .findings.filter((f) => f.status === 'queued' && f.decision === 'match' && !f.job_id && f.kind !== 'evenement')
     // the daily cap goes to the best fits with the profile first, then the oldest
     .sort((a, b) => (b.fit ?? -1) - (a.fit ?? -1) || a.first_seen_at.localeCompare(b.first_seen_at));
   if (!queued.length) return;

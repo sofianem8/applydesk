@@ -11,8 +11,8 @@ const KIND_HELP: Record<WatchSite['kind'], string> = {
   generic: 'Toute autre page de résultats : rendue dans une fenêtre cachée, liens d’offres repérés par heuristique.',
 };
 
-type Draft = Pick<WatchSite, 'name' | 'url' | 'kind' | 'notes'> & { link_pattern: string; public_sector: boolean };
-const EMPTY: Draft = { name: '', url: '', kind: 'generic', notes: '', link_pattern: '', public_sector: false };
+type Draft = Pick<WatchSite, 'name' | 'url' | 'kind' | 'notes'> & { link_pattern: string; public_sector: boolean; events: boolean };
+const EMPTY: Draft = { name: '', url: '', kind: 'generic', notes: '', link_pattern: '', public_sector: false, events: false };
 
 function patternError(p: string): string | null {
   if (!p.trim()) return null;
@@ -80,6 +80,10 @@ function SiteForm({ draft, onChange, onSubmit, onCancel, submitLabel }: { draft:
         <input type="checkbox" checked={draft.public_sector} onChange={(e) => onChange({ ...draft, public_sector: e.target.checked })} />
         <span className="small">Concours / employeur public : relever la date limite, le grade, l’objet et les conditions, et rappeler avant l’échéance</span>
       </label>
+      <label className="row" style={{ gap: 6, margin: '-4px 0 10px', cursor: 'pointer' }}>
+        <input type="checkbox" checked={draft.events} onChange={(e) => onChange({ ...draft, events: e.target.checked })} />
+        <span className="small">Événements de recrutement (journées de recrutement, salons, forums) : relever la date, le lieu et la date limite d’inscription, rappeler avant, ne jamais évaluer comme une offre</span>
+      </label>
       <div className="row">
         <button className="btn sm primary" disabled={!valid} onClick={onSubmit}>
           {submitLabel}
@@ -122,7 +126,7 @@ export function SitesCard({ sites, findings, busySiteId, running, onSave, onChec
             setDraft(EMPTY);
           }}
           onSubmit={() => {
-            void onSave([...sites, { id: newSiteId(), name: draft.name.trim(), url: draft.url.trim(), kind: draft.kind, notes: draft.notes.trim(), link_pattern: draft.link_pattern.trim() || undefined, public_sector: draft.public_sector || undefined, enabled: true, last_checked_at: null, last_error: null, last_count: 0 }]);
+            void onSave([...sites, { id: newSiteId(), name: draft.name.trim(), url: draft.url.trim(), kind: draft.kind, notes: draft.notes.trim(), link_pattern: draft.link_pattern.trim() || undefined, public_sector: draft.public_sector || undefined, events: draft.events || undefined, enabled: true, last_checked_at: null, last_error: null, last_count: 0 }]);
             setAdding(false);
             setDraft(EMPTY);
           }}
@@ -169,7 +173,7 @@ export function SitesCard({ sites, findings, busySiteId, running, onSave, onChec
                         submitLabel="Enregistrer"
                         onCancel={() => setEditingId(null)}
                         onSubmit={() => {
-                          update(s.id, { name: edit.name.trim(), url: edit.url.trim(), kind: edit.kind, notes: edit.notes.trim(), link_pattern: edit.link_pattern.trim() || undefined, public_sector: edit.public_sector || undefined });
+                          update(s.id, { name: edit.name.trim(), url: edit.url.trim(), kind: edit.kind, notes: edit.notes.trim(), link_pattern: edit.link_pattern.trim() || undefined, public_sector: edit.public_sector || undefined, events: edit.events || undefined });
                           setEditingId(null);
                         }}
                       />
@@ -195,6 +199,11 @@ export function SitesCard({ sites, findings, busySiteId, running, onSave, onChec
                         Public
                       </span>
                     )}
+                    {s.events && (
+                      <span className="chip accent" title="Événements de recrutement : date, lieu et inscription relevés, jamais évalués comme des offres">
+                        Événements
+                      </span>
+                    )}
                   </td>
                   <td className="sub" style={{ whiteSpace: 'nowrap' }}>{s.last_checked_at ? formatDateTime(s.last_checked_at) : 'jamais'}</td>
                   <td className="num">{s.last_checked_at ? s.last_count : '—'}</td>
@@ -213,7 +222,7 @@ export function SitesCard({ sites, findings, busySiteId, running, onSave, onChec
                         title="Modifier"
                         onClick={() => {
                           setEditingId(s.id);
-                          setEdit({ name: s.name, url: s.url, kind: s.kind, notes: s.notes, link_pattern: s.link_pattern ?? '', public_sector: !!s.public_sector });
+                          setEdit({ name: s.name, url: s.url, kind: s.kind, notes: s.notes, link_pattern: s.link_pattern ?? '', public_sector: !!s.public_sector, events: !!s.events });
                         }}
                       >
                         <Pencil size={14} />

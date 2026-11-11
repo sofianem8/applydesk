@@ -2,7 +2,7 @@
 // keyword-rule fallback when the CLI is unavailable. Everything but `triageWithClaude` is pure and testable.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Settings, WatchCriteria, WatchSite } from '@shared/types';
+import type { FindingKind, Settings, WatchCriteria, WatchSite } from '@shared/types';
 import { WATCH_TRIAGE_SCHEMA } from '@shared/schema';
 import { runClaude } from '../claude';
 import { resolveClaude } from '../env';
@@ -18,6 +18,7 @@ export interface TriageInput {
   grade?: string;
   reference?: string;
   public_sector?: boolean;
+  events?: boolean;    // the site lists recruiting events, not postings
 }
 
 /** A posting already known (recent, not a duplicate itself), given to Claude to spot repeats of it. */
@@ -40,8 +41,9 @@ export interface TriageDecision {
   title_clean: string;
   company: string;
   location: string;
-  kind: 'offre' | 'concours';
-  deadline: string;            // ISO date or ''
+  kind: FindingKind;
+  deadline: string;            // ISO date or '' (event: registration deadline)
+  event_date: string;          // event: ISO date of the event, else ''
   grade: string;
   reference: string;
   summary: string;
@@ -103,8 +105,9 @@ export function keywordDecision(criteria: WatchCriteria, input: TriageInput): Tr
     title_clean: input.title,
     company: '',
     location: input.location,
-    kind: 'offre',
+    kind: input.events ? 'evenement' : 'offre',
     deadline: input.deadline ?? '',
+    event_date: '',
     grade: input.grade ?? '',
     reference: input.reference ?? '',
     summary: '',
@@ -118,6 +121,16 @@ function template(): string {
   const candidates = [path.join(__dirname, 'prompts', 'watch-triage.md'), path.join(__dirname, '..', '..', 'src', 'main', 'prompts', 'watch-triage.md'), path.join(__dirname, '..', 'prompts', 'watch-triage.md')];
   for (const c of candidates) if (fs.existsSync(c)) return fs.readFileSync(c, 'utf8');
   throw new Error('Modèle de prompt introuvable : watch-triage.md');
+}
+
+/** A finding kind returned by Claude, or '' when it is not one of the three. */
+export function parseKind(v: unknown): FindingKind | '' {
+  return v === 'offre' || v === 'concours' || v === 'evenement' ? v : '';
+}
+
+/** An ISO date (YYYY-MM-DD) returned by Claude, or ''. */
+export function isoDate(v: unknown): string {
+  return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v.trim()) ? v.trim() : '';
 }
 
 export function fill(tpl: string, vars: Record<string, string>): string {
@@ -144,7 +157,7 @@ function cell(s: string): string {
 export function itemsBlock(items: TriageInput[]): string {
   return items
     .map((i) => {
-      const facts = [i.public_sector ? 'secteur public' : '', i.grade ? `grade ${cell(i.grade)}` : '', i.reference ? `réf. ${cell(i.reference)}` : ''].filter(Boolean).join(', ');
+      const facts = [i.events ? 'événements de recrutement' : '', i.public_sector ? 'secteur public' : '', i.grade ? `grade ${cell(i.grade)}` : '', i.reference ? `réf. ${cell(i.reference)}` : ''].filter(Boolean).join(', ');
       return `${i.id} | ${cell(i.site)} | ${cell(i.title)} | ${cell(i.location) || '—'} | ${i.posted || '—'} | ${i.deadline || '—'} | ${facts || '—'} | ${cell(i.snippet).slice(0, 400) || '—'}`;
     })
     .join('\n');
@@ -256,8 +269,9 @@ export async function triageItems(settings: Settings, criteria: WatchCriteria, s
             title_clean: (d.title_clean ?? '').trim() || i.title,
             company: (d.company ?? '').trim(),
             location: (d.location ?? '').trim() || i.location,
-            kind: d.kind === 'concours' ? 'concours' : 'offre',
+            kind: parseKind(d.kind) || (i.events ? 'evenement' : 'offre'),
             deadline,
+            event_date: isoDate(d.event_date),
             grade: (d.grade ?? '').trim() || i.grade || '',
             reference: (d.reference ?? '').trim() || i.reference || '',
             summary: (d.summary ?? '').trim(),

@@ -4,12 +4,12 @@
 // Without Claude, the deadline still comes from the page text (regular expressions).
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Settings } from '@shared/types';
+import type { FindingKind, Settings } from '@shared/types';
 import { WATCH_DETAILS_SCHEMA } from '@shared/schema';
 import { runClaude } from '../claude';
 import { resolveClaude } from '../env';
 import { extractDeadline, extractReference } from './dedup';
-import { fill, isUnavailableError } from './triage';
+import { fill, isoDate, isUnavailableError, parseKind } from './triage';
 
 export interface DetailsInput {
   id: string;
@@ -17,12 +17,15 @@ export interface DetailsInput {
   title: string;
   company: string;
   text: string;            // posting page text
+  event?: boolean;         // listed as a recruiting event (event site or triage)
 }
 
 export interface FindingDetails {
   id: string;
-  kind: 'offre' | 'concours' | '';
-  deadline: string;        // ISO or ''
+  kind: FindingKind | '';
+  deadline: string;        // ISO or '' (event: registration deadline)
+  event_date: string;      // event: ISO date of the event, else ''
+  event_format: string;    // event: présentiel / en ligne / hybride, venue
   grade: string;
   contract: string;
   organisation: string;
@@ -44,11 +47,11 @@ function template(): string {
 
 /** What the page text alone gives (no Claude): deadline and reference. */
 export function regexDetails(i: DetailsInput): FindingDetails {
-  return { id: i.id, kind: '', deadline: extractDeadline(i.text) ?? '', grade: '', contract: '', organisation: '', reference: extractReference(i.text), summary: '', conditions: '' };
+  return { id: i.id, kind: '', deadline: extractDeadline(i.text) ?? '', event_date: '', event_format: '', grade: '', contract: '', organisation: '', reference: extractReference(i.text), summary: '', conditions: '' };
 }
 
 export function postingsBlock(items: DetailsInput[]): string {
-  return items.map((i) => `<posting id="${i.id}">\nSite : ${i.site}\nIntitulé : ${i.title}\nEmployeur : ${i.company || '—'}\n\n${i.text.slice(0, DETAILS_TEXT_MAX)}\n</posting>`).join('\n\n');
+  return items.map((i) => `<posting id="${i.id}">\nSite : ${i.site}\nIntitulé : ${i.title}\nEmployeur : ${i.company || '—'}${i.event ? '\nType présumé : événement de recrutement' : ''}\n\n${i.text.slice(0, DETAILS_TEXT_MAX)}\n</posting>`).join('\n\n');
 }
 
 function clean(d: Partial<FindingDetails>, fallback: FindingDetails): FindingDetails {
@@ -56,8 +59,10 @@ function clean(d: Partial<FindingDetails>, fallback: FindingDetails): FindingDet
   const deadline = /^\d{4}-\d{2}-\d{2}$/.test(s(d.deadline)) ? s(d.deadline) : fallback.deadline;
   return {
     id: fallback.id,
-    kind: d.kind === 'concours' || d.kind === 'offre' ? d.kind : '',
+    kind: parseKind(d.kind),
     deadline,
+    event_date: isoDate(d.event_date),
+    event_format: s(d.event_format).slice(0, 120),
     grade: s(d.grade),
     contract: s(d.contract),
     organisation: s(d.organisation),

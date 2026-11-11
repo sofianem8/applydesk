@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarClock, ExternalLink, EyeOff, Filter as FilterIcon, Landmark, ListChecks, RotateCcw, Search, Sparkles, UserCheck, X } from 'lucide-react';
+import { CalendarClock, CalendarDays, ExternalLink, EyeOff, Filter as FilterIcon, Landmark, ListChecks, RotateCcw, Search, Sparkles, UserCheck, X } from 'lucide-react';
 import type { WatchFinding, WatchSite } from '@shared/types';
 import { Card, formatDate, scoreClass } from '../ui';
 
-type Filter = 'all' | 'profile' | 'public' | 'matches' | 'new' | 'created' | 'ignored';
+type Filter = 'all' | 'profile' | 'public' | 'events' | 'matches' | 'new' | 'created' | 'ignored';
 type Sort = 'fit' | 'date' | 'deadline';
 
 /** Compatibility with the profile at or above which a finding counts as « compatible » (same threshold as the triage prompt). */
@@ -14,6 +14,7 @@ const FIT_HIGHLIGHT = 75;
 const FILTERS: Array<{ value: Filter; label: string }> = [
   { value: 'profile', label: 'Compatibles profil' },
   { value: 'public', label: 'Concours & public' },
+  { value: 'events', label: 'Événements' },
   { value: 'all', label: 'Toutes' },
   { value: 'matches', label: 'Correspondances' },
   { value: 'new', label: 'Nouvelles' },
@@ -53,13 +54,26 @@ function daysLeft(iso: string | null | undefined): number | null {
   return Math.round((new Date(y, m - 1, d).getTime() - new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) / 86_400_000);
 }
 
-function DeadlineBadge({ deadline }: { deadline?: string | null }) {
+function DeadlineBadge({ deadline, registration = false }: { deadline?: string | null; registration?: boolean }) {
   const n = daysLeft(deadline);
   if (n == null) return null;
   const cls = n < 0 ? '' : n <= 7 ? 'bad' : n <= 14 ? 'accent' : 'ok';
+  const prefix = registration ? 'Inscr. ' : '';
   return (
-    <span className={`chip ${cls}`} title={`Date limite de candidature : ${formatDate(deadline!)}`} style={{ cursor: 'help', whiteSpace: 'nowrap', opacity: n < 0 ? 0.6 : 1 }}>
-      <CalendarClock size={11} /> {n < 0 ? 'Clos' : n === 0 ? 'Aujourd’hui' : `J-${n}`}
+    <span className={`chip ${cls}`} title={`${registration ? 'Date limite d’inscription' : 'Date limite de candidature'} : ${formatDate(deadline!)}`} style={{ cursor: 'help', whiteSpace: 'nowrap', opacity: n < 0 ? 0.6 : 1 }}>
+      <CalendarClock size={11} /> {prefix}{n < 0 ? 'Clos' : n === 0 ? 'Aujourd’hui' : `J-${n}`}
+    </span>
+  );
+}
+
+/** Day of a recruiting event: date, and J-n while it is near. */
+function EventDateBadge({ date }: { date: string }) {
+  const n = daysLeft(date);
+  if (n == null) return null;
+  const cls = n < 0 ? '' : n <= 7 ? 'accent' : 'ok';
+  return (
+    <span className={`chip ${cls}`} title={`Date de l’événement : ${formatDate(date)}`} style={{ cursor: 'help', whiteSpace: 'nowrap', opacity: n < 0 ? 0.6 : 1 }}>
+      <CalendarDays size={11} /> {n < 0 ? 'Passé' : n === 0 ? 'Aujourd’hui' : n <= 14 ? `J-${n}` : formatDate(date)}
     </span>
   );
 }
@@ -99,7 +113,7 @@ function colValue(f: WatchFinding, col: Col): string {
     case 'site':
       return f.site_id;
     case 'dates': {
-      const n = daysLeft(f.deadline);
+      const n = daysLeft(f.deadline ?? (f.kind === 'evenement' ? f.event_date : null));
       return n == null ? 'none' : n < 0 ? 'closed' : n <= 7 ? 'd7' : n <= 30 ? 'd30' : 'later';
     }
     case 'tri':
@@ -113,7 +127,7 @@ function colValue(f: WatchFinding, col: Col): string {
 
 const COL_OPTIONS: Record<Exclude<Col, 'site'>, Array<{ value: string; label: string }>> = {
   dates: [
-    { value: 'd7', label: 'Date limite dans 7 jours ou moins' },
+    { value: 'd7', label: 'Date limite (ou événement) dans 7 jours ou moins' },
     { value: 'd30', label: 'Date limite dans 8 à 30 jours' },
     { value: 'later', label: 'Date limite dans plus de 30 jours' },
     { value: 'closed', label: 'Candidatures closes' },
@@ -136,7 +150,7 @@ const COL_OPTIONS: Record<Exclude<Col, 'site'>, Array<{ value: string; label: st
 function matchesQuery(f: WatchFinding, q: string): boolean {
   const words = q.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).filter(Boolean);
   if (!words.length) return true;
-  const hay = [f.title, f.company, f.location, f.summary, f.snippet, f.grade, f.reference].filter(Boolean).join(' ').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const hay = [f.title, f.company, f.location, f.summary, f.snippet, f.grade, f.reference, f.kind === 'evenement' ? 'événement evenement' : '', f.event_format].filter(Boolean).join(' ').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   return words.every((w) => hay.includes(w));
 }
 
@@ -200,7 +214,9 @@ function matchesFilter(f: WatchFinding, filter: Filter): boolean {
   if (isHandled(f)) return false;
   switch (filter) {
     case 'public':
-      return !!f.kind;
+      return f.kind === 'offre' || f.kind === 'concours';
+    case 'events':
+      return f.kind === 'evenement';
     case 'profile':
       return (f.fit ?? -1) >= FIT_THRESHOLD;
     case 'matches':
@@ -250,7 +266,7 @@ export function FindingsCard({ findings, sites, onCreateJob, onOpenJob, onSetSta
           if (sort === 'deadline') {
             // open deadlines first, closest first; then the ones without a deadline; closed ones last
             const rank = (f: WatchFinding) => {
-              const n = daysLeft(f.deadline);
+              const n = daysLeft(f.deadline ?? (f.kind === 'evenement' ? f.event_date : null));
               return n == null ? 1e6 : n < 0 ? 2e6 - n : n;
             };
             const d = rank(a) - rank(b);
@@ -373,8 +389,14 @@ export function FindingsCard({ findings, sites, onCreateJob, onOpenJob, onSetSta
                   <div className="sub">
                     {[f.company, f.location].filter(Boolean).join(' · ') || '—'}
                   </div>
-                  {(f.kind === 'concours' || f.grade || f.contract || f.reference) && (
+                  {(f.kind === 'concours' || f.kind === 'evenement' || f.grade || f.contract || f.reference) && (
                     <div className="row" style={{ gap: 4, marginTop: 4, flexWrap: 'wrap' }}>
+                      {f.kind === 'evenement' && (
+                        <span className="chip accent" title="Événement de recrutement (journée de recrutement, salon, forum, portes ouvertes) : pas un poste, jamais évalué automatiquement">
+                          <CalendarDays size={11} /> Événement
+                        </span>
+                      )}
+                      {f.kind === 'evenement' && f.event_format && <span className="chip">{f.event_format}</span>}
                       {f.kind === 'concours' && (
                         <span className="chip accent" title="Procédure de sélection (concours, liste de réserve, sélection d’agents) plutôt qu’un poste précis">
                           <Landmark size={11} /> Concours
@@ -422,9 +444,14 @@ export function FindingsCard({ findings, sites, onCreateJob, onOpenJob, onSetSta
                 <td className="sub">{siteName.get(f.site_id) ?? '—'}</td>
                 <td className="sub" style={{ whiteSpace: 'nowrap' }}>
                   <div title="Date de publication">{f.posted_at ? formatDate(f.posted_at) : '—'}</div>
+                  {f.kind === 'evenement' && f.event_date && (
+                    <div style={{ marginTop: 4 }}>
+                      <EventDateBadge date={f.event_date} />
+                    </div>
+                  )}
                   {f.deadline && (
                     <div style={{ marginTop: 4 }}>
-                      <DeadlineBadge deadline={f.deadline} />
+                      <DeadlineBadge deadline={f.deadline} registration={f.kind === 'evenement'} />
                     </div>
                   )}
                 </td>
@@ -455,6 +482,10 @@ export function FindingsCard({ findings, sites, onCreateJob, onOpenJob, onSetSta
                       <button className="btn sm" onClick={() => onOpenJob(f.job_id!)} title="Ouvrir l’annonce créée dans ApplyDesk">
                         <ExternalLink size={12} /> Annonce
                       </button>
+                    ) : f.kind === 'evenement' ? (
+                      <a className="btn sm primary" href={f.url} target="_blank" rel="noreferrer" title="Ouvrir la page de l’événement (programme, inscription)">
+                        <ExternalLink size={12} /> S’inscrire
+                      </a>
                     ) : (
                       <button className="btn sm primary" disabled={creating.has(f.id)} title="Crée l’annonce à partir du texte de l’offre, sans quitter la veille (tu peux en créer plusieurs d’affilée) ; l’évaluation se lance ensuite depuis l’annonce" onClick={() => void create(f)}>
                         {creating.has(f.id) ? <span className="spinner" style={{ width: 12, height: 12 }} /> : <Sparkles size={12} />} Créer l’annonce
