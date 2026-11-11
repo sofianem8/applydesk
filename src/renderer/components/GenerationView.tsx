@@ -174,7 +174,7 @@ function GenerationResultCard({ run, isLatest }: { run: GenerationRun; isLatest:
       <h3 className="small muted" style={{ margin: '14px 0 4px' }}>
         Fichiers
       </h3>
-      {r.files.map((f, i) => {
+      {r.files.filter((f) => f.kind === 'cv' || f.kind === 'letter').map((f, i) => {
         const p = f.path_session ?? f.path_vault;
         return (
           <div className="file" key={i}>
