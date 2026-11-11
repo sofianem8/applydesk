@@ -14,6 +14,7 @@ export function createMockApi(): ApplyDeskApi {
     claude_path: '',
     model_eval: 'opus',
     model_gen: 'opus',
+    model_chat: 'sonnet',
     model_apply: 'sonnet',
     web_search: true,
     current_job_label: 'Entreprise — Intitulé du poste, Ville',
@@ -179,6 +180,20 @@ export function createMockApi(): ApplyDeskApi {
       emit({ type: 'done', jobId: id, task: 'interview' });
       return j;
     },
+    async askJob(id, question, options) {
+      const j = find(id);
+      const now = new Date().toISOString();
+      emit({ type: 'status', jobId: id, task: 'chat', message: options.web ? 'Recherche web : ' + question.slice(0, 40) : 'Réflexion…' });
+      await sleep(900);
+      j.chat = [
+        ...(j.chat ?? []),
+        { id: Math.random().toString(36).slice(2), role: 'user', text: question, created_at: now },
+        { id: Math.random().toString(36).slice(2), role: 'assistant', text: '**Réponse simulée.** D’après l’annonce, le poste est rattaché à l’équipe *Transformation*.\n\n- point 1\n- point 2', created_at: now, model: 'sonnet', cost_usd: 0.04, duration_ms: 900, web: options.web, sources: ['Annonce'], followups: ['Quel est le télétravail possible ?', 'Quels écarts mettre en avant ?'] },
+      ];
+      emit({ type: 'done', jobId: id, task: 'chat' });
+      return j;
+    },
+    async cancelAsk() {},
     async cancel() {},
     async getProfileComposite() {
       return { text: '# Profil (aperçu simulé)\n\nCandidat Exemple — Intitulé du poste…', sources: settings.profile_sources, composite_path: '/profile/Profil composite.md', has_obsidian: true };

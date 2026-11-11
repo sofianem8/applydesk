@@ -9,7 +9,7 @@ import { startMailWatch } from './mail';
 import { startExpress } from './express';
 import { startApplyFeature } from './apply';
 import { checkEnv, resetShellEnv } from './env';
-import { cancelJob, evaluateJob, generateDocuments, prepareInterview } from './pipelines';
+import { askJob, cancelAsk, cancelJob, evaluateJob, generateDocuments, prepareInterview } from './pipelines';
 import { getJob, getSettings, getWatch, loadState, newId, onJobClosed, removeJob, setSettings, setWatch, upsertJob } from './store';
 import { trashJobFolders } from './dossier';
 import { writeTrackingNote } from './vault';
@@ -146,7 +146,7 @@ function registerIpc(): void {
   });
   ipcMain.handle('job:update', (_e, id: string, patch: Partial<Job>) => {
     const job = getJob(id);
-    const allowed: Array<keyof Job> = ['posting', 'source_url', 'title', 'company', 'notes', 'status', 'reading_selected', 'projects_selected', 'answers'];
+    const allowed: Array<keyof Job> = ['posting', 'source_url', 'title', 'company', 'notes', 'status', 'reading_selected', 'projects_selected', 'answers', 'chat'];
     for (const k of allowed) if (k in patch) (job as unknown as Record<string, unknown>)[k] = (patch as Record<string, unknown>)[k];
     const saved = upsertJob(job);
     if ('status' in patch) {
@@ -160,6 +160,7 @@ function registerIpc(): void {
   });
   ipcMain.handle('job:delete', async (_e, id: string) => {
     cancelJob(id);
+    cancelAsk(id);
     const job = loadState().jobs.find((j) => j.id === id);
     if (job) await trashJobFolders(getSettings(), job, 'supprimée');
     removeJob(id);
@@ -172,6 +173,8 @@ function registerIpc(): void {
   ipcMain.handle('job:evaluate', (_e, id: string) => evaluateJob(win, id));
   ipcMain.handle('job:generate', (_e, id: string, lang: 'fr' | 'en', options: { theme?: string; instructions?: string }) => generateDocuments(win, id, lang, options));
   ipcMain.handle('job:interview', (_e, id: string, lang: 'fr' | 'en', notes: string) => prepareInterview(win, id, lang, notes));
+  ipcMain.handle('job:ask', (_e, id: string, question: string, options: { web: boolean }) => askJob(win, id, question, options));
+  ipcMain.handle('job:ask-cancel', (_e, id: string) => cancelAsk(id));
   ipcMain.handle('job:cancel', (_e, id: string) => cancelJob(id));
   ipcMain.handle('profile:get', (): ProfileInfo => {
     const p = getSettings().profile_path;

@@ -327,6 +327,20 @@ export interface Answer {
   updated_at: string;
 }
 
+/** One message of the « Questions » conversation about a job (the candidate asks, Claude answers with the posting, profile and evaluation in hand). */
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;              // Markdown for the assistant
+  created_at: string;
+  model?: string;
+  cost_usd?: number | null;
+  duration_ms?: number;
+  web?: boolean;             // the question allowed a web search
+  sources?: string[];        // URLs consulted (web) or the inputs the answer relies on
+  followups?: string[];      // follow-up questions Claude suggests
+}
+
 export interface Job {
   id: string;
   created_at: string;
@@ -343,6 +357,7 @@ export interface Job {
   projects_selected: string[];  // vault paths of the projects the user wants used in the dossier
   interviews: InterviewRun[];
   answers: Answer[];
+  chat?: ChatMessage[];      // « Questions » tab, oldest first
   origin?: 'express';       // created by « CV express » (memo sent during a recruiting event): shown in its own sidebar section
   /** Every status change, oldest first (used by the dashboard to know when an application was sent, an interview obtained…).
    *  `inferred` marks entries rebuilt from created_at / updated_at for jobs older than this history. */
@@ -386,6 +401,7 @@ export interface Settings {
   claude_path: string;
   model_eval: string;       // e.g. "sonnet", "opus", "fable"
   model_gen: string;
+  model_chat?: string;      // model that answers the « Questions » tab (default sonnet)
   model_apply: string;      // model that fills application forms in the « Postuler avec Claude » browser window
   web_search: boolean;
   current_job_label: string;
@@ -691,7 +707,7 @@ export type ProgressEvent =
   | { type: 'done'; jobId: string; task: TaskKind }
   | { type: 'error'; jobId: string; task: TaskKind; message: string };
 
-export type TaskKind = 'evaluate' | 'generate' | 'interview' | 'questions' | 'watch' | 'mail' | 'apply';
+export type TaskKind = 'evaluate' | 'generate' | 'interview' | 'chat' | 'questions' | 'watch' | 'mail' | 'apply';
 
 /** « Postuler avec Claude »: Claude fills the application form of a posting in an ApplyDesk browser window.
  *  The candidate signs in himself, answers what Claude cannot know and clicks the final submit button himself. */
@@ -720,7 +736,7 @@ export interface ApplyDeskApi {
   saveSettings(s: Settings): Promise<Settings>;
   testAlert(s: Settings): Promise<void>;
   createJob(input: { posting: string; source_url?: string; title?: string; company?: string }): Promise<Job>;
-  updateJob(id: string, patch: Partial<Pick<Job, 'posting' | 'source_url' | 'title' | 'company' | 'notes' | 'status' | 'reading_selected' | 'projects_selected' | 'answers'>>): Promise<Job>;
+  updateJob(id: string, patch: Partial<Pick<Job, 'posting' | 'source_url' | 'title' | 'company' | 'notes' | 'status' | 'reading_selected' | 'projects_selected' | 'answers' | 'chat'>>): Promise<Job>;
   syncProfile(jobId: string): Promise<ProfileSyncResult>;   // writes the job's precisions flagged « Dans la fiche » into the Obsidian sheet
   // profile sources (no-vault mode)
   getProfileComposite(): Promise<ProfileComposite>;
@@ -761,6 +777,8 @@ export interface ApplyDeskApi {
   evaluate(id: string): Promise<Job>;
   generate(id: string, lang: 'fr' | 'en', options?: GenerateOptions): Promise<Job>;
   prepareInterview(id: string, lang: 'fr' | 'en', notes: string): Promise<Job>;
+  askJob(id: string, question: string, options: { web: boolean }): Promise<Job>;   // « Questions » tab: one answer, appended to job.chat
+  cancelAsk(id: string): Promise<void>;
   cancel(id: string): Promise<void>;
   getProfile(): Promise<ProfileInfo>;
   checkEnv(): Promise<EnvCheck>;

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BriefcaseBusiness, ExternalLink, FileText, MessageSquarePlus, Mic, Sparkles, Wand2 } from 'lucide-react';
+import { BriefcaseBusiness, ExternalLink, FileText, MessageSquarePlus, MessagesSquare, Mic, Sparkles, Wand2 } from 'lucide-react';
 import type { Answer, AppState, GenerateOptions, Job, JobStatus, ProfileInfo, ProgressEvent, Settings, TaskKind, EnvCheck } from '@shared/types';
 import { JOB_STATUS_LABELS } from '@shared/types';
 import { api, isMock } from './api';
@@ -8,6 +8,7 @@ import { PostingView } from './components/PostingView';
 import { EvaluationView } from './components/EvaluationView';
 import { GenerationView } from './components/GenerationView';
 import { InterviewView } from './components/InterviewView';
+import { ChatView } from './components/ChatView';
 import { PrecisionsView } from './components/PrecisionsView';
 import { SettingsModal } from './components/Modals';
 import { ProfileSetup } from './components/ProfileSetup';
@@ -17,7 +18,7 @@ import { MailView } from './components/MailView';
 import { formatDuration } from './components/ui';
 import { JobFacts } from './components/JobFacts';
 
-type Tab = 'annonce' | 'evaluation' | 'candidature' | 'entretien' | 'precisions';
+type Tab = 'annonce' | 'evaluation' | 'candidature' | 'entretien' | 'questions' | 'precisions';
 type JobTask = 'evaluate' | 'generate' | 'interview';
 const isJobTask = (t: TaskKind): t is JobTask => t === 'evaluate' || t === 'generate' || t === 'interview';
 interface Progress {
@@ -273,6 +274,9 @@ export function App() {
               <button className={`tab ${tab === 'entretien' ? 'active' : ''}`} onClick={() => setTab('entretien')}>
                 <Mic size={14} /> Entretien {job.interviews.length > 0 && <span className="dot" />}
               </button>
+              <button className={`tab ${tab === 'questions' ? 'active' : ''}`} onClick={() => setTab('questions')} title="Poser des questions à l’IA sur ce poste">
+                <MessagesSquare size={14} /> Questions {(job.chat?.length ?? 0) > 0 && <span className="dot" />}
+              </button>
               <button className={`tab ${tab === 'precisions' ? 'active' : ''}`} onClick={() => setTab('precisions')} title="Répondre aux points soulevés et corriger la candidature">
                 <MessageSquarePlus size={14} /> Précisions {job.answers.some((a) => a.answer.trim()) && <span className="dot" />}
               </button>
@@ -437,6 +441,7 @@ export function App() {
                 ))}
               {tab === 'candidature' && <GenerationView job={job} busy={busy} onGenerate={(lang, options) => void generate(job.id, lang, options)} onJobChanged={patchJob} />}
               {tab === 'entretien' && <InterviewView job={job} busy={busy} onPrepare={(lang, notes) => void prepareInterview(job.id, lang, notes)} />}
+              {tab === 'questions' && <ChatView job={job} onJobChanged={patchJob} onError={(m) => showToast(m, true)} />}
               {tab === 'precisions' && (
                 <PrecisionsView
                   job={job}

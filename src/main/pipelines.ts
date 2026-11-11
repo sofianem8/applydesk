@@ -2,8 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import type { BrowserWindow } from 'electron';
-import type { Evaluation, EvaluationRun, GenerateOptions, GenerationResult, GenerationRun, InterviewPrep, InterviewRun, Job, ProgressEvent } from '@shared/types';
-import { EVALUATION_SCHEMA, GENERATION_SCHEMA, INTERVIEW_SCHEMA } from '@shared/schema';
+import type { ChatMessage, Evaluation, EvaluationRun, GenerateOptions, GenerationResult, GenerationRun, InterviewPrep, InterviewRun, Job, ProgressEvent } from '@shared/types';
+import { CHAT_SCHEMA, EVALUATION_SCHEMA, GENERATION_SCHEMA, INTERVIEW_SCHEMA } from '@shared/schema';
 import { ClaudeError, runClaude } from './claude';
 import { resolveClaude } from './env';
 import { getJob, getSettings, loadState, newId, runsDir, upsertJob } from './store';
@@ -43,6 +43,13 @@ export function cancelJob(id: string): void {
   if (child && !child.killed) child.kill('SIGTERM');
 }
 
+/** The « Questions » tab runs apart from evaluation / generation / interview, so a question can be asked while they run. */
+const chatKey = (id: string) => `chat:${id}`;
+
+export function cancelAsk(id: string): void {
+  cancelJob(chatKey(id));
+}
+
 export function isRunning(id: string): boolean {
   return running.has(id);
 }
@@ -51,7 +58,7 @@ function emit(win: BrowserWindow | null, e: ProgressEvent): void {
   if (win && !win.isDestroyed()) win.webContents.send('progress', e);
 }
 
-export function template(name: 'evaluate' | 'generate' | 'interview' | 'apply'): string {
+export function template(name: 'evaluate' | 'generate' | 'interview' | 'apply' | 'chat'): string {
   // dist/main/index.js -> prompts are copied next to it at build time (see package.json build:prompts)
   const candidates = [path.join(__dirname, 'prompts', `${name}.md`), path.join(__dirname, '..', '..', 'src', 'main', 'prompts', `${name}.md`)];
   for (const c of candidates) if (fs.existsSync(c)) return fs.readFileSync(c, 'utf8');
@@ -455,5 +462,107 @@ export async function prepareInterview(win: BrowserWindow | null, id: string, la
     throw err;
   } finally {
     running.delete(id);
+  }
+}
+
+const CHAT_HISTORY_MESSAGES = 16;
+const CHAT_HISTORY_CHARS = 2500;
+
+/** One question about a job, answered with the posting, the profile, the evaluation and the conversation so far. */
+export async function askJob(win: BrowserWindow | null, id: string, question: string, options: { web: boolean }): Promise<Job> {
+  const settings = getSettings();
+  const job = getJob(id);
+  const q = question.trim();
+  if (!q) throw new Error('Écris d’abord ta question.');
+  const key = chatKey(id);
+  if (running.has(key)) throw new Error('Une question est déjà en cours pour cette annonce.');
+  const claudePath = resolveClaude(settings);
+  if (!claudePath) throw new Error('Le CLI claude est introuvable. Indique son chemin dans les réglages.');
+  const composite = composeProfile(settings);
+
+  const run0 = job.evaluations[0];
+  const ev = run0?.evaluation;
+  const projects = (ev?.projects ?? []).filter((p) => job.projects_selected.includes(p.path));
+  const evalSummary = run0
+    ? [
+        evaluationSummary(job),
+        `Packages estimés : ${ev!.packages.rows.map((r) => `${r.step} ${r.gross_annual_min_keur}–${r.gross_annual_max_keur} k€`).join(' ; ')} (${ev!.packages.note})`,
+        `Avis : ${ev!.comparison.verdict}`,
+        `Questions que la fiche ne tranche pas : ${ev!.pitch.questions_for_user.join(' / ')}`,
+      ].join('\n')
+    : '(offre pas encore évaluée : raisonne à partir de l’annonce et du profil)';
+  const history = (job.chat ?? []).slice(-CHAT_HISTORY_MESSAGES);
+  const conversation = history.length
+    ? history
+        .map((m) => {
+          const t = m.text.length > CHAT_HISTORY_CHARS ? `${m.text.slice(0, CHAT_HISTORY_CHARS)}…` : m.text;
+          return `${m.role === 'user' ? 'Candidat' : 'Conseiller'} : ${t}`;
+        })
+        .join('\n\n')
+    : '(début de la conversation)';
+  const webRule = options.web
+    ? 'tu peux utiliser WebSearch et WebFetch (au plus 5 appels au total) quand la question porte sur l’employeur, le secteur, les salaires, l’actualité ou un fait absent du contexte ; cite les URL dans `sources`.'
+    : 'aucun outil n’est disponible : réponds avec le contexte fourni et tes connaissances, et dis quand une recherche serait nécessaire pour être sûr.';
+  const prompt = fill(template('chat'), {
+    TODAY: todayIso(),
+    WEB_RULE: webRule,
+    POSTING: job.posting.trim() || '(annonce non collée)',
+    SOURCE_URL: job.source_url || '(non fournie)',
+    EVALUATION_SUMMARY: evalSummary,
+    CURRENT_JOB: settings.current_job_label ? `${settings.current_job_label} — ${settings.current_salary_keur} k€ brut annuel. ${settings.current_job_notes || ''}` : '(non renseigné)',
+    PROJECTS_SELECTED: projects.length ? projects.map((p) => `- ${p.name} (${p.kind}, ${p.confidentiality}) : ${p.proof_line}`).join('\n') : '(aucun projet retenu)',
+    USER_NOTES: userNotesBlock(job),
+    PROFILE: composite.text.trim() || '(aucune source de profil configurée)',
+    CONVERSATION: conversation,
+    QUESTION: q,
+  });
+  const runDir = path.join(runsDir(), `chat-${id}-${Date.now()}`);
+  fs.mkdirSync(runDir, { recursive: true });
+  fs.writeFileSync(path.join(runDir, 'prompt.md'), prompt, 'utf8');
+  const model = settings.model_chat || 'sonnet';
+  const tools = options.web ? ['WebSearch', 'WebFetch'] : [];
+  emit(win, { type: 'status', jobId: id, task: 'chat', message: 'Réflexion…' });
+  const started = Date.now();
+  const asked_at = new Date().toISOString();
+  try {
+    const res = await runClaude<{ answer: string; sources: string[]; followups: string[] }>({
+      claudePath,
+      prompt,
+      schema: CHAT_SCHEMA,
+      model,
+      cwd: runDir,
+      tools,
+      allowedTools: tools,
+      authMode: settings.auth_mode,
+      maxBudgetUsd: 2,
+      register: (child) => running.set(key, child),
+      onStatus: (m) => emit(win, { type: 'status', jobId: id, task: 'chat', message: m }),
+      onLog: (l) => emit(win, { type: 'log', jobId: id, task: 'chat', line: l }),
+    });
+    fs.writeFileSync(path.join(runDir, 'result.json'), JSON.stringify(res.output, null, 2), 'utf8');
+    const userMsg: ChatMessage = { id: newId(), role: 'user', text: q, created_at: asked_at, web: options.web };
+    const answer: ChatMessage = {
+      id: newId(),
+      role: 'assistant',
+      text: res.output.answer.trim(),
+      created_at: new Date().toISOString(),
+      model,
+      cost_usd: res.cost_usd,
+      duration_ms: res.duration_ms || Date.now() - started,
+      web: options.web,
+      sources: (res.output.sources ?? []).filter((x) => x.trim()),
+      followups: (res.output.followups ?? []).filter((x) => x.trim()).slice(0, 3),
+    };
+    const fresh = getJob(id);
+    fresh.chat = [...(fresh.chat ?? []), userMsg, answer];
+    const saved = upsertJob(fresh);
+    emit(win, { type: 'done', jobId: id, task: 'chat' });
+    return saved;
+  } catch (e) {
+    const err = e as ClaudeError;
+    emit(win, { type: 'error', jobId: id, task: 'chat', message: err.message });
+    throw err;
+  } finally {
+    running.delete(key);
   }
 }

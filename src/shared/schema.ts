@@ -493,3 +493,15 @@ export const EXPRESS_BRIEF_SCHEMA = {
     brand_color_note: str,
   },
 } as const;
+
+/** « Questions » tab: free answer about one job. */
+export const CHAT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['answer', 'sources', 'followups'],
+  properties: {
+    answer: str,
+    sources: strList,
+    followups: strList,
+  },
+} as const;

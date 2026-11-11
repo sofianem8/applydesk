@@ -17,6 +17,7 @@ export const DEFAULT_SETTINGS: Settings = {
   claude_path: '',
   model_eval: 'opus',
   model_gen: 'opus',
+  model_chat: 'sonnet',
   model_apply: 'sonnet',
   web_search: true,
   current_job_label: '',
@@ -153,7 +154,7 @@ export function loadState(): AppState {
         running: false,
       },
       settings: { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) },
-      jobs: Array.isArray(parsed.jobs) ? (parsed.jobs as Job[]).map((j) => ({ ...j, reading_selected: Array.isArray(j.reading_selected) ? j.reading_selected : [], projects_selected: Array.isArray(j.projects_selected) ? j.projects_selected : [], interviews: Array.isArray(j.interviews) ? j.interviews : [], answers: Array.isArray(j.answers) ? j.answers : [], status_history: Array.isArray(j.status_history) ? j.status_history : inferHistory(j) })) : [],
+      jobs: Array.isArray(parsed.jobs) ? (parsed.jobs as Job[]).map((j) => ({ ...j, reading_selected: Array.isArray(j.reading_selected) ? j.reading_selected : [], projects_selected: Array.isArray(j.projects_selected) ? j.projects_selected : [], interviews: Array.isArray(j.interviews) ? j.interviews : [], answers: Array.isArray(j.answers) ? j.answers : [], chat: Array.isArray(j.chat) ? j.chat : [], status_history: Array.isArray(j.status_history) ? j.status_history : inferHistory(j) })) : [],
     };
   } catch {
     state = { settings: { ...DEFAULT_SETTINGS }, jobs: [], watch: JSON.parse(JSON.stringify(DEFAULT_WATCH)) as WatchState, mail: JSON.parse(JSON.stringify(DEFAULT_MAIL)) as MailState, express: JSON.parse(JSON.stringify(DEFAULT_EXPRESS)) as ExpressState };
