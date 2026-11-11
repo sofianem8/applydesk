@@ -19,6 +19,7 @@ export interface TriageInput {
   reference?: string;
   public_sector?: boolean;
   events?: boolean;    // the site lists recruiting events, not postings
+  url?: string;        // given to Claude for events: the link often names the event when the listing shows only a date
 }
 
 /** A posting already known (recent, not a duplicate itself), given to Claude to spot repeats of it. */
@@ -157,7 +158,7 @@ function cell(s: string): string {
 export function itemsBlock(items: TriageInput[]): string {
   return items
     .map((i) => {
-      const facts = [i.events ? 'événements de recrutement' : '', i.public_sector ? 'secteur public' : '', i.grade ? `grade ${cell(i.grade)}` : '', i.reference ? `réf. ${cell(i.reference)}` : ''].filter(Boolean).join(', ');
+      const facts = [i.events ? `événements de recrutement${i.url ? `, lien ${cell(i.url)}` : ''}` : '', i.public_sector ? 'secteur public' : '', i.grade ? `grade ${cell(i.grade)}` : '', i.reference ? `réf. ${cell(i.reference)}` : ''].filter(Boolean).join(', ');
       return `${i.id} | ${cell(i.site)} | ${cell(i.title)} | ${cell(i.location) || '—'} | ${i.posted || '—'} | ${i.deadline || '—'} | ${facts || '—'} | ${cell(i.snippet).slice(0, 400) || '—'}`;
     })
     .join('\n');

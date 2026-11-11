@@ -28,6 +28,7 @@ Deux questions distinctes, à juger **séparément** pour chaque offre :
   - `event_date` : le jour de l'événement (premier jour s'il dure plusieurs jours) au format `AAAA-MM-JJ`, quand le titre ou l'extrait le donnent ; sinon « ». `deadline` : la date limite d'**inscription** quand elle est indiquée, jamais la date de l'événement.
   - `summary` : qui organise, qui recrute ou quels métiers, le format (présentiel, en ligne) et ce qu'il faut faire (s'inscrire, apporter un CV).
   - `grade` et `reference` : « ».
+  - `title_clean` : le nom de l'événement (« Salon de l'emploi — journée informatique »), reconstitué au besoin à partir du lien donné dans les infos quand l'intitulé n'est qu'une date ou un lieu.
 - Pour une offre ou un concours, `event_date` = « ».
 - `deadline` : la date limite de candidature au format `AAAA-MM-JJ` quand la colonne `date limite` ou l'extrait la donnent explicitement ; sinon « » (ne jamais deviner, ne pas prendre la date de publication).
 - `grade` : grade, groupe de fonctions ou carrière (« AD 7 », « FG IV »…) quand ils sont connus, sinon « ». `reference` : la référence de l'avis quand elle est connue, sinon « ».

@@ -161,7 +161,8 @@ async function checkSite(site: WatchSite, summary: WatchRunSummary, toTriage: Ar
       if (!url || known.has(key)) continue;
       known.add(key);
       const reference = it.reference || extractReference(`${it.title}\n${it.snippet}`);
-      const deadline = it.deadline ?? extractDeadline(it.snippet);
+      // on an event listing, « du 16.11 jusqu'au 20.11 » is the event, not a deadline: the triage / page reading give the registration deadline
+      const deadline = site.events ? null : it.deadline ?? extractDeadline(it.snippet);
       // the same posting already seen elsewhere (other site, other language, re-listing): recorded, hidden, not triaged
       const dup = findDuplicate({ key, site_id: site.id, title: it.title, company: it.company || site.name, reference, deadline, posted_at: it.posted_at }, [...fresh, ...all]);
       const excluded = dup ? null : excludedBy(criteria, it.title);
@@ -223,7 +224,7 @@ async function checkSite(site: WatchSite, summary: WatchRunSummary, toTriage: Ar
 async function triageNew(toTriage: Array<{ finding: WatchFinding; site: WatchSite }>, summary: WatchRunSummary, runDir: string): Promise<TriageResult | null> {
   if (!toTriage.length) return null;
   const w = getWatch();
-  const inputs: TriageInput[] = toTriage.map(({ finding, site }) => ({ id: finding.id, site: site.name, title: finding.title, location: finding.location, posted: finding.posted_at ?? '', snippet: finding.snippet, deadline: finding.deadline ?? '', grade: finding.grade ?? '', reference: finding.reference ?? '', public_sector: !!site.public_sector, events: !!site.events }));
+  const inputs: TriageInput[] = toTriage.map(({ finding, site }) => ({ id: finding.id, site: site.name, title: finding.title, location: finding.location, posted: finding.posted_at ?? '', snippet: finding.snippet, deadline: finding.deadline ?? '', grade: finding.grade ?? '', reference: finding.reference ?? '', public_sector: !!site.public_sector, events: !!site.events, ...(site.events ? { url: finding.url } : {}) }));
   // recent postings already triaged (not duplicates themselves): Claude spots the same posting under another title / language
   const triaging = new Set(inputs.map((i) => i.id));
   const siteNames = new Map(w.sites.map((s) => [s.id, s.name]));

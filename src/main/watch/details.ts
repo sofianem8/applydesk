@@ -54,9 +54,11 @@ export function postingsBlock(items: DetailsInput[]): string {
   return items.map((i) => `<posting id="${i.id}">\nSite : ${i.site}\nIntitulé : ${i.title}\nEmployeur : ${i.company || '—'}${i.event ? '\nType présumé : événement de recrutement' : ''}\n\n${i.text.slice(0, DETAILS_TEXT_MAX)}\n</posting>`).join('\n\n');
 }
 
-function clean(d: Partial<FindingDetails>, fallback: FindingDetails): FindingDetails {
+function clean(d: Partial<FindingDetails>, fallback: FindingDetails, event = false): FindingDetails {
   const s = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
-  const deadline = /^\d{4}-\d{2}-\d{2}$/.test(s(d.deadline)) ? s(d.deadline) : fallback.deadline;
+  // for an event, a date found by the regular expressions is often the event itself (« jusqu'au 20.11 »): only Claude's registration deadline counts
+  const isEvent = event || d.kind === 'evenement';
+  const deadline = /^\d{4}-\d{2}-\d{2}$/.test(s(d.deadline)) ? s(d.deadline) : isEvent ? '' : fallback.deadline;
   return {
     id: fallback.id,
     kind: parseKind(d.kind),
@@ -74,7 +76,8 @@ function clean(d: Partial<FindingDetails>, fallback: FindingDetails): FindingDet
 
 /** Details of each posting; `claude` is false when only the regular expressions answered. */
 export async function detailsFor(settings: Settings, inputs: DetailsInput[], runDir: string, log: (line: string) => void): Promise<{ details: Map<string, FindingDetails>; claude: boolean; cost_usd: number }> {
-  const details = new Map<string, FindingDetails>(inputs.map((i) => [i.id, regexDetails(i)]));
+  const details = new Map<string, FindingDetails>(inputs.map((i) => [i.id, i.event ? { ...regexDetails(i), deadline: '' } : regexDetails(i)]));
+  const isEvent = new Map(inputs.map((i) => [i.id, !!i.event]));
   const out = { details, claude: false, cost_usd: 0 };
   if (!inputs.length) return out;
   const claudePath = resolveClaude(settings);
@@ -104,7 +107,7 @@ export async function detailsFor(settings: Settings, inputs: DetailsInput[], run
       out.claude = true;
       for (const d of res.output?.items ?? []) {
         const fb = details.get(d.id);
-        if (fb) details.set(d.id, clean(d, fb));
+        if (fb) details.set(d.id, clean(d, fb, isEvent.get(d.id)));
       }
     } catch (e) {
       const msg = ((e as Error).message ?? String(e)).split('\n')[0];
