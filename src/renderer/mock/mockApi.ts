@@ -26,7 +26,7 @@ export function createMockApi(): ApplyDeskApi {
     use_library: true,
     use_projects: true,
     project_folders: 'Projets',
-    alert_enabled: true, alert_min_score: 65, alert_conditional: false, alert_channel: 'mail', alert_mail_to: 'candidat@exemple.fr', alert_ntfy_server: '', alert_ntfy_topic: '', alert_mail_replies: false,
+    alert_enabled: true, alert_min_score: 65, alert_conditional: false, alert_channel: 'mail', alert_mail_to: 'candidat@exemple.fr', alert_ntfy_server: '', alert_ntfy_topic: '', alert_mail_replies: false, alert_score_only: true, trash_folders_on_close: true,
     profile_sources: [
       { id: 'doc1', kind: 'document', label: 'CV.pdf', path: '/Users/exemple/Documents/CV.pdf', text_path: '/profile/cv.md', chars: 6200, imported_at: new Date().toISOString(), enabled: true },
     ],

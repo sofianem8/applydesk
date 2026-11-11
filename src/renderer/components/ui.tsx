@@ -10,11 +10,18 @@ function readCollapsed(key: string, fallback: boolean): boolean {
   }
 }
 
+/** Storage key derived from a title (counts and dates removed, so « À confirmer (3) » keeps its state when the count changes). */
+function autoKey(title: string): string {
+  return 'auto.' + title.replace(/\(\s*\d+\s*\)/g, '').replace(/\d+/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
 /**
- * A titled card. With `collapseKey`, the title becomes a toggle and the collapsed state is remembered
- * (localStorage, per key); a collapsed card shows only its title and hint, not its actions or body.
+ * A card. Every titled card is collapsible: the title is a toggle and the collapsed state is remembered
+ * (localStorage, per `collapseKey`, or per title when none is given); a collapsed card shows only its title
+ * and hint, not its actions or body.
  */
 export function Card({ title, icon, hint, actions, children, className, collapseKey, defaultCollapsed = false }: { title?: string; icon?: ReactNode; hint?: string; actions?: ReactNode; children: ReactNode; className?: string; collapseKey?: string; defaultCollapsed?: boolean }) {
+  collapseKey = collapseKey ?? (title ? autoKey(title) : undefined);
   const [collapsed, setCollapsed] = useState<boolean>(() => (collapseKey ? readCollapsed(collapseKey, defaultCollapsed) : false));
   const toggle = () =>
     setCollapsed((c) => {
@@ -50,6 +57,32 @@ export function Card({ title, icon, hint, actions, children, className, collapse
       )}
       {!isCollapsed && children}
     </section>
+  );
+}
+
+/** A collapsible section inside a modal or a long form (h3 title as toggle, state remembered per key). */
+export function Fold({ title, foldKey, children, first = false }: { title: string; foldKey: string; children: ReactNode; first?: boolean }) {
+  const key = `fold.${foldKey}`;
+  const [collapsed, setCollapsed] = useState<boolean>(() => readCollapsed(key, false));
+  const toggle = () =>
+    setCollapsed((c) => {
+      try {
+        localStorage.setItem(`card.collapsed.${key}`, c ? '0' : '1');
+      } catch {
+        /* ignore */
+      }
+      return !c;
+    });
+  return (
+    <div className={`fold ${collapsed ? 'collapsed' : ''}`}>
+      <h3 style={{ margin: first ? '0 0 10px' : '18px 0 10px' }}>
+        <button type="button" className="card-toggle" onClick={toggle} aria-expanded={!collapsed} title={collapsed ? 'Déplier' : 'Réduire'}>
+          {collapsed ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
+          {title}
+        </button>
+      </h3>
+      {!collapsed && children}
+    </div>
   );
 }
 

@@ -38,6 +38,8 @@ export const DEFAULT_SETTINGS: Settings = {
   alert_ntfy_server: '',
   alert_ntfy_topic: '',
   alert_mail_replies: false,
+  alert_score_only: true,
+  trash_folders_on_close: true,
 };
 
 export const DEFAULT_WATCH: WatchState = {
@@ -256,13 +258,27 @@ export function upsertJob(job: Job): Job {
   const now = new Date().toISOString();
   job.updated_at = now;
   const history = Array.isArray(job.status_history) ? [...job.status_history] : [];
+  const previous = history.length ? history[history.length - 1].status : i >= 0 ? st.jobs[i].status : 'nouveau';
   if (!history.length || history[history.length - 1].status !== job.status) history.push({ status: job.status, at: now });
   job.status_history = history;
   if (i >= 0) st.jobs[i] = job;
   else st.jobs.unshift(job);
   syncFindingsWithJob(st.watch, job);
   saveState();
+  if (job.status !== previous && (job.status === 'refus' || job.status === 'abandonne') && previous !== 'refus' && previous !== 'abandonne' && jobClosedHook) {
+    try {
+      jobClosedHook(job);
+    } catch {
+      /* never blocks the save */
+    }
+  }
   return job;
+}
+
+let jobClosedHook: ((job: Job) => void) | null = null;
+/** Called once when a job becomes refused or dropped (manual change, mailbox watch…). */
+export function onJobClosed(fn: (job: Job) => void): void {
+  jobClosedHook = fn;
 }
 
 export function removeJob(id: string): void {

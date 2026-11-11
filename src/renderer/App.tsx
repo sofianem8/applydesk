@@ -209,7 +209,7 @@ export function App() {
     try {
       const updated = await api.generate(id, lang, options);
       patchJob(updated);
-      showToast('CV et lettre générés dans le coffre et le dossier de session.');
+      showToast('CV et lettre générés dans le coffre et le dossier Candidatures des Documents.');
     } catch (e) {
       await refresh();
       showToast((e as Error).message.split('\n')[0], true);

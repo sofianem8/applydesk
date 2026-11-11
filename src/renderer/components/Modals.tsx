@@ -4,7 +4,7 @@ import remarkGfm from 'remark-gfm';
 import { CheckCircle2, ExternalLink, FolderOpen, RefreshCw, X, XCircle } from 'lucide-react';
 import type { EnvCheck, ProfileInfo, Settings } from '@shared/types';
 import { api } from '../api';
-import { Callout, formatDateTime } from './ui';
+import { Callout, Fold, formatDateTime } from './ui';
 
 export function Modal({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode; wide?: boolean }) {
   useEffect(() => {
@@ -102,215 +102,234 @@ export function SettingsModal({ settings, onSave, onClose }: { settings: Setting
         </>
       }
     >
-      <h3 style={{ marginBottom: 10 }}>Environnement</h3>
-      {env ? (
-        <div className="env-grid">
-          <EnvRow ok={env.claude.ok} label="Claude Code (CLI)" detail={env.claude.ok ? `${env.claude.version} — ${env.claude.path}` : 'Introuvable : installe Claude Code ou indique le chemin ci-dessous'} />
-          <EnvRow ok={env.auth.logged_in} label="Accès Claude" detail={env.auth.detail} />
-          <EnvRow ok={env.python.ok && env.python.docx} label="Python 3 + python-docx" detail={env.python.path ?? 'python3 introuvable'} />
-          <EnvRow ok={env.soffice.ok} label="LibreOffice (PDF)" detail={env.soffice.path ?? 'soffice introuvable : pas de PDF'} />
-          <EnvRow ok={env.skill} label="Skill candidature-ats" detail={s.skill_path} />
-          <EnvRow ok={env.profile} label="Fiche profil Obsidian" detail={s.profile_path} />
-          <EnvRow ok={env.session_folder} label="Dossier de session" detail={s.session_candidatures_path} />
-        </div>
-      ) : (
-        <p className="muted small">Vérification…</p>
-      )}
-      <div className="row" style={{ margin: '8px 0 18px' }}>
-        <button className="btn sm" onClick={() => void check()} disabled={checking}>
-          <RefreshCw size={12} /> Revérifier
-        </button>
-        {env && !env.auth.logged_in && (
-          <button className="btn sm primary" onClick={() => void api.loginClaude()}>
-            Se connecter à Claude
-          </button>
-        )}
-        <span className="muted small">« Se connecter » ouvre le Terminal : autorise dans le navigateur, puis colle le code affiché dans le Terminal et valide ; reviens ici et clique « Revérifier ».</span>
-      </div>
-
-      <h3 style={{ marginBottom: 10 }}>Modèles</h3>
-      <div className="grid-2">
-        <div className="field">
-          <label>Évaluation</label>
-          <select value={s.model_eval} onChange={(e) => set('model_eval', e.target.value)}>
-            {MODELS.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="field">
-          <label>Génération CV + lettre</label>
-          <select value={s.model_gen} onChange={(e) => set('model_gen', e.target.value)}>
-            {MODELS.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="field">
-          <label>Remplissage des formulaires (Postuler avec Claude)</label>
-          <select value={s.model_apply || 'sonnet'} onChange={(e) => set('model_apply', e.target.value)}>
-            {MODELS.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-      <div className="field">
-        <label>Authentification Claude</label>
-        <select value={s.auth_mode} onChange={(e) => set('auth_mode', e.target.value as Settings['auth_mode'])}>
-          <option value="auto">Automatique (clé API du shell si définie, sinon connexion Claude)</option>
-          <option value="subscription">Abonnement Claude (ignorer la clé API, utiliser la session « claude »)</option>
-          <option value="api_key">Clé API ANTHROPIC_API_KEY (facturation au jeton)</option>
-        </select>
-        <span className="help">Le mode abonnement nécessite d’être connecté : lance <code>claude</code> dans un terminal une fois. Le mode clé API consomme le crédit de console.anthropic.com.</span>
-      </div>
-      <label className="switch field" style={{ flexDirection: 'row' }}>
-        <input type="checkbox" checked={s.web_search} onChange={(e) => set('web_search', e.target.checked)} />
-        <span>
-          Autoriser quelques recherches web pour les fourchettes de salaire <span className="help">(plus long, plus fiable)</span>
-        </span>
-      </label>
-      <label className="switch field" style={{ flexDirection: 'row' }}>
-        <input type="checkbox" checked={s.use_library} onChange={(e) => set('use_library', e.target.checked)} />
-        <span>
-          Chercher dans la bibliothèque Obsidian les livres en lien avec le poste <span className="help">(dossier « Bibliothèque/Fiches de lecture », statut réel conservé)</span>
-        </span>
-      </label>
-      <label className="switch field" style={{ flexDirection: 'row' }}>
-        <input type="checkbox" checked={s.use_projects} onChange={(e) => set('use_projects', e.target.checked)} />
-        <span>
-          Chercher dans le coffre les projets qui renforcent la candidature <span className="help">(dossiers ci-dessous, un projet = un sous-dossier ou une note)</span>
-        </span>
-      </label>
-      {s.use_projects && (
-        <div className="field">
-          <label>Dossiers du coffre à parcourir (séparés par des virgules)</label>
-          <input value={s.project_folders} onChange={(e) => set('project_folders', e.target.value)} />
-          <span className="help">Un sous-dossier listé à part (ex. « Clients/Projet X ») est découpé en projets à son propre niveau.</span>
-        </div>
-      )}
-      <label className="switch field" style={{ flexDirection: 'row' }}>
-        <input type="checkbox" checked={s.write_vault_notes} onChange={(e) => set('write_vault_notes', e.target.checked)} />
-        <span>
-          Écrire les évaluations et le suivi dans le coffre Obsidian <span className="help">(« Évaluation du poste.md » et « 🎯 Suivi des Candidatures.md »)</span>
-        </span>
-      </label>
-
-      <h3 style={{ margin: '18px 0 10px' }}>Alerte sur le téléphone et la montre</h3>
-      <label className="switch field" style={{ flexDirection: 'row' }}>
-        <input type="checkbox" checked={!!s.alert_enabled} onChange={(e) => set('alert_enabled', e.target.checked)} />
-        <span>
-          Prévenir quand une évaluation conseille de postuler <span className="help">(les notifications du Mac n’arrivent pas sur l’iPhone ni sur l’Apple Watch : l’alerte passe par l’iPhone)</span>
-        </span>
-      </label>
-      {s.alert_enabled && (
-        <>
-          <div className="grid-2">
-            <div className="field">
-              <label>Score minimal (%)</label>
-              <input type="number" min={0} max={100} value={s.alert_min_score} onChange={(e) => set('alert_min_score', Number(e.target.value))} />
-            </div>
-            <div className="field">
-              <label>Canal</label>
-              <select value={s.alert_channel} onChange={(e) => set('alert_channel', e.target.value as Settings['alert_channel'])}>
-                <option value="mail">E-mail à moi-même (app Mail)</option>
-                <option value="ntfy">ntfy (notification push)</option>
-              </select>
-            </div>
+      <Fold title="Environnement" foldKey="settings.environnement" first>
+        {env ? (
+          <div className="env-grid">
+            <EnvRow ok={env.claude.ok} label="Claude Code (CLI)" detail={env.claude.ok ? `${env.claude.version} — ${env.claude.path}` : 'Introuvable : installe Claude Code ou indique le chemin ci-dessous'} />
+            <EnvRow ok={env.auth.logged_in} label="Accès Claude" detail={env.auth.detail} />
+            <EnvRow ok={env.python.ok && env.python.docx} label="Python 3 + python-docx" detail={env.python.path ?? 'python3 introuvable'} />
+            <EnvRow ok={env.soffice.ok} label="LibreOffice (PDF)" detail={env.soffice.path ?? 'soffice introuvable : pas de PDF'} />
+            <EnvRow ok={env.skill} label="Skill candidature-ats" detail={s.skill_path} />
+            <EnvRow ok={env.profile} label="Fiche profil Obsidian" detail={s.profile_path} />
+            <EnvRow ok={env.session_folder} label="Dossier Candidatures (Documents)" detail={s.session_candidatures_path} />
           </div>
-          <label className="switch field" style={{ flexDirection: 'row' }}>
-            <input type="checkbox" checked={!!s.alert_conditional} onChange={(e) => set('alert_conditional', e.target.checked)} />
-            <span>Aussi pour « Postuler sous conditions »</span>
-          </label>
-          {s.alert_channel === 'mail' ? (
-            <div className="field">
-              <label>Adresse (compte configuré dans Mail)</label>
-              <input value={s.alert_mail_to} onChange={(e) => set('alert_mail_to', e.target.value)} placeholder="moi@exemple.fr" spellCheck={false} />
-              <span className="help">Envoyé de cette adresse à elle-même. Active les notifications de cette boîte dans Mail (ou Outlook) sur l’iPhone : la montre les reprend.</span>
-            </div>
-          ) : (
+        ) : (
+          <p className="muted small">Vérification…</p>
+        )}
+        <div className="row" style={{ margin: '8px 0 18px' }}>
+          <button className="btn sm" onClick={() => void check()} disabled={checking}>
+            <RefreshCw size={12} /> Revérifier
+          </button>
+          {env && !env.auth.logged_in && (
+            <button className="btn sm primary" onClick={() => void api.loginClaude()}>
+              Se connecter à Claude
+            </button>
+          )}
+          <span className="muted small">« Se connecter » ouvre le Terminal : autorise dans le navigateur, puis colle le code affiché dans le Terminal et valide ; reviens ici et clique « Revérifier ».</span>
+        </div>
+
+      </Fold>
+      <Fold title="Modèles" foldKey="settings.modeles">
+        <div className="grid-2">
+          <div className="field">
+            <label>Évaluation</label>
+            <select value={s.model_eval} onChange={(e) => set('model_eval', e.target.value)}>
+              {MODELS.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label>Génération CV + lettre</label>
+            <select value={s.model_gen} onChange={(e) => set('model_gen', e.target.value)}>
+              {MODELS.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label>Remplissage des formulaires (Postuler avec Claude)</label>
+            <select value={s.model_apply || 'sonnet'} onChange={(e) => set('model_apply', e.target.value)}>
+              {MODELS.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        <div className="field">
+          <label>Authentification Claude</label>
+          <select value={s.auth_mode} onChange={(e) => set('auth_mode', e.target.value as Settings['auth_mode'])}>
+            <option value="auto">Automatique (clé API du shell si définie, sinon connexion Claude)</option>
+            <option value="subscription">Abonnement Claude (ignorer la clé API, utiliser la session « claude »)</option>
+            <option value="api_key">Clé API ANTHROPIC_API_KEY (facturation au jeton)</option>
+          </select>
+          <span className="help">Le mode abonnement nécessite d’être connecté : lance <code>claude</code> dans un terminal une fois. Le mode clé API consomme le crédit de console.anthropic.com.</span>
+        </div>
+        <label className="switch field" style={{ flexDirection: 'row' }}>
+          <input type="checkbox" checked={s.web_search} onChange={(e) => set('web_search', e.target.checked)} />
+          <span>
+            Autoriser quelques recherches web pour les fourchettes de salaire <span className="help">(plus long, plus fiable)</span>
+          </span>
+        </label>
+        <label className="switch field" style={{ flexDirection: 'row' }}>
+          <input type="checkbox" checked={s.use_library} onChange={(e) => set('use_library', e.target.checked)} />
+          <span>
+            Chercher dans la bibliothèque Obsidian les livres en lien avec le poste <span className="help">(dossier « Bibliothèque/Fiches de lecture », statut réel conservé)</span>
+          </span>
+        </label>
+        <label className="switch field" style={{ flexDirection: 'row' }}>
+          <input type="checkbox" checked={s.use_projects} onChange={(e) => set('use_projects', e.target.checked)} />
+          <span>
+            Chercher dans le coffre les projets qui renforcent la candidature <span className="help">(dossiers ci-dessous, un projet = un sous-dossier ou une note)</span>
+          </span>
+        </label>
+        {s.use_projects && (
+          <div className="field">
+            <label>Dossiers du coffre à parcourir (séparés par des virgules)</label>
+            <input value={s.project_folders} onChange={(e) => set('project_folders', e.target.value)} />
+            <span className="help">Un sous-dossier listé à part (ex. « Clients/Projet X ») est découpé en projets à son propre niveau.</span>
+          </div>
+        )}
+        <label className="switch field" style={{ flexDirection: 'row' }}>
+          <input type="checkbox" checked={s.write_vault_notes} onChange={(e) => set('write_vault_notes', e.target.checked)} />
+          <span>
+            Écrire les évaluations et le suivi dans le coffre Obsidian <span className="help">(« Évaluation du poste.md » et « 🎯 Suivi des Candidatures.md »)</span>
+          </span>
+        </label>
+
+      </Fold>
+      <Fold title="Alerte sur le téléphone et la montre" foldKey="settings.alerte">
+        <label className="switch field" style={{ flexDirection: 'row' }}>
+          <input type="checkbox" checked={!!s.alert_enabled} onChange={(e) => set('alert_enabled', e.target.checked)} />
+          <span>
+            Prévenir quand une offre est compatible <span className="help">(les notifications du Mac n’arrivent pas sur l’iPhone ni sur l’Apple Watch : l’alerte passe par l’iPhone)</span>
+          </span>
+        </label>
+        {s.alert_enabled && (
+          <>
             <div className="grid-2">
               <div className="field">
-                <label>Sujet ntfy</label>
-                <input value={s.alert_ntfy_topic} onChange={(e) => set('alert_ntfy_topic', e.target.value)} placeholder="applydesk-xxxxxxxx" spellCheck={false} />
-                <span className="help">Nom difficile à deviner (quiconque le connaît lit les alertes). Installe ntfy sur l’iPhone et abonne-toi à ce sujet.</span>
+                <label>Score minimal (%)</label>
+                <input type="number" min={0} max={100} value={s.alert_min_score} onChange={(e) => set('alert_min_score', Number(e.target.value))} />
               </div>
               <div className="field">
-                <label>Serveur (facultatif)</label>
-                <input value={s.alert_ntfy_server} onChange={(e) => set('alert_ntfy_server', e.target.value)} placeholder="https://ntfy.sh" spellCheck={false} />
+                <label>Canal</label>
+                <select value={s.alert_channel} onChange={(e) => set('alert_channel', e.target.value as Settings['alert_channel'])}>
+                  <option value="mail">E-mail à moi-même (app Mail)</option>
+                  <option value="ntfy">ntfy (notification push)</option>
+                </select>
               </div>
             </div>
-          )}
-          {s.alert_channel === 'ntfy' && (
             <label className="switch field" style={{ flexDirection: 'row' }}>
-              <input type="checkbox" checked={!!s.alert_mail_replies} onChange={(e) => set('alert_mail_replies', e.target.checked)} />
+              <input type="checkbox" checked={!!s.alert_score_only} onChange={(e) => set('alert_score_only', e.target.checked)} />
               <span>
-                Aussi les réponses de recruteurs reçues par e-mail <span className="help">(repérées par « Courrier des recruteurs »)</span>
+                Sur le score seul <span className="help">(quel que soit l’avis de l’évaluation ; décoché : seulement si elle conseille de postuler)</span>
               </span>
             </label>
-          )}
-          <div className="row" style={{ marginBottom: 8 }}>
-            <button
-              className="btn sm"
-              disabled={alertTest?.busy}
-              onClick={async () => {
-                setAlertTest({ busy: true, msg: 'Envoi…', ok: true });
-                try {
-                  await api.testAlert(s);
-                  setAlertTest({ busy: false, msg: 'Alerte de test envoyée : regarde ton téléphone.', ok: true });
-                } catch (e) {
-                  setAlertTest({ busy: false, msg: String((e as Error).message).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), ok: false });
-                }
-              }}
-            >
-              Envoyer une alerte de test
-            </button>
-            {alertTest && <span className={alertTest.ok ? 'muted small' : 'small'} style={alertTest.ok ? undefined : { color: 'var(--danger, #c0392b)' }}>{alertTest.msg}</span>}
+            {!s.alert_score_only && (
+              <label className="switch field" style={{ flexDirection: 'row' }}>
+                <input type="checkbox" checked={!!s.alert_conditional} onChange={(e) => set('alert_conditional', e.target.checked)} />
+                <span>Aussi pour « Postuler sous conditions »</span>
+              </label>
+            )}
+            {s.alert_channel === 'mail' ? (
+              <div className="field">
+                <label>Adresse (compte configuré dans Mail)</label>
+                <input value={s.alert_mail_to} onChange={(e) => set('alert_mail_to', e.target.value)} placeholder="moi@exemple.fr" spellCheck={false} />
+                <span className="help">Envoyé de cette adresse à elle-même. Active les notifications de cette boîte dans Mail (ou Outlook) sur l’iPhone : la montre les reprend.</span>
+              </div>
+            ) : (
+              <div className="grid-2">
+                <div className="field">
+                  <label>Sujet ntfy</label>
+                  <input value={s.alert_ntfy_topic} onChange={(e) => set('alert_ntfy_topic', e.target.value)} placeholder="applydesk-xxxxxxxx" spellCheck={false} />
+                  <span className="help">Nom difficile à deviner (quiconque le connaît lit les alertes). Installe ntfy sur l’iPhone et abonne-toi à ce sujet.</span>
+                </div>
+                <div className="field">
+                  <label>Serveur (facultatif)</label>
+                  <input value={s.alert_ntfy_server} onChange={(e) => set('alert_ntfy_server', e.target.value)} placeholder="https://ntfy.sh" spellCheck={false} />
+                </div>
+              </div>
+            )}
+            {s.alert_channel === 'ntfy' && (
+              <label className="switch field" style={{ flexDirection: 'row' }}>
+                <input type="checkbox" checked={!!s.alert_mail_replies} onChange={(e) => set('alert_mail_replies', e.target.checked)} />
+                <span>
+                  Aussi les réponses de recruteurs reçues par e-mail <span className="help">(repérées par « Courrier des recruteurs »)</span>
+                </span>
+              </label>
+            )}
+            <div className="row" style={{ marginBottom: 8 }}>
+              <button
+                className="btn sm"
+                disabled={alertTest?.busy}
+                onClick={async () => {
+                  setAlertTest({ busy: true, msg: 'Envoi…', ok: true });
+                  try {
+                    await api.testAlert(s);
+                    setAlertTest({ busy: false, msg: 'Alerte de test envoyée : regarde ton téléphone.', ok: true });
+                  } catch (e) {
+                    setAlertTest({ busy: false, msg: String((e as Error).message).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), ok: false });
+                  }
+                }}
+              >
+                Envoyer une alerte de test
+              </button>
+              {alertTest && <span className={alertTest.ok ? 'muted small' : 'small'} style={alertTest.ok ? undefined : { color: 'var(--danger, #c0392b)' }}>{alertTest.msg}</span>}
+            </div>
+            <span className="help">Une seule alerte par offre, après l’évaluation (manuelle ou par la veille).</span>
+          </>
+        )}
+
+      </Fold>
+      <Fold title="Poste actuel (pour la comparaison)" foldKey="settings.poste-actuel">
+        <div className="grid-2">
+          <div className="field">
+            <label>Intitulé et employeur</label>
+            <input value={s.current_job_label} onChange={(e) => set('current_job_label', e.target.value)} />
           </div>
-          <span className="help">Une seule alerte par offre, après l’évaluation (manuelle ou par la veille).</span>
-        </>
-      )}
-
-      <h3 style={{ margin: '18px 0 10px' }}>Poste actuel (pour la comparaison)</h3>
-      <div className="grid-2">
-        <div className="field">
-          <label>Intitulé et employeur</label>
-          <input value={s.current_job_label} onChange={(e) => set('current_job_label', e.target.value)} />
+          <div className="field">
+            <label>Salaire brut annuel (k€)</label>
+            <input type="number" value={s.current_salary_keur} onChange={(e) => set('current_salary_keur', Number(e.target.value))} />
+          </div>
         </div>
         <div className="field">
-          <label>Salaire brut annuel (k€)</label>
-          <input type="number" value={s.current_salary_keur} onChange={(e) => set('current_salary_keur', Number(e.target.value))} />
+          <label>Précisions (avantages, télétravail, perspectives, objectif)</label>
+          <textarea value={s.current_job_notes} onChange={(e) => set('current_job_notes', e.target.value)} />
         </div>
-      </div>
-      <div className="field">
-        <label>Précisions (avantages, télétravail, perspectives, objectif)</label>
-        <textarea value={s.current_job_notes} onChange={(e) => set('current_job_notes', e.target.value)} />
-      </div>
-      <div className="field">
-        <label>Règles de véracité</label>
-        <textarea
-          value={s.truth_rules ?? ''}
-          onChange={(e) => set('truth_rules', e.target.value)}
-          placeholder="Ex. : Scrum : formation suivie, jamais « certifié ». SQL : niveau opérationnel, pas expert."
-        />
-        <span className="help">Ce que Claude ne doit jamais surévaluer ou revendiquer. Prioritaire sur le reste de l’évaluation ; reste sur cet ordinateur.</span>
-      </div>
+        <div className="field">
+          <label>Règles de véracité</label>
+          <textarea
+            value={s.truth_rules ?? ''}
+            onChange={(e) => set('truth_rules', e.target.value)}
+            placeholder="Ex. : Scrum : formation suivie, jamais « certifié ». SQL : niveau opérationnel, pas expert."
+          />
+          <span className="help">Ce que Claude ne doit jamais surévaluer ou revendiquer. Prioritaire sur le reste de l’évaluation ; reste sur cet ordinateur.</span>
+        </div>
 
-      <h3 style={{ margin: '18px 0 10px' }}>Chemins</h3>
-      {pathField('vault_path', 'Coffre Obsidian', 'Racine du coffre (sert au lien obsidian://).', 'folder')}
-      {pathField('profile_path', 'Fiche profil', 'Source unique de vérité, relue à chaque évaluation.', 'file')}
-      {pathField('strategy_note_path', 'Note de stratégie (salaires, où postuler)', 'Transmise à Claude pour calibrer les packages.', 'file')}
-      {pathField('vault_candidatures_path', 'Dossier Candidatures (coffre)', 'Un sous-dossier par candidature.', 'folder')}
-      {pathField('session_candidatures_path', 'Dossier Candidatures (session)', 'Copie des Word et PDF, ouvrable depuis l’app Claude.', 'folder')}
-      {pathField('skill_path', 'Skill candidature-ats', 'Dossier contenant SKILL.md et scripts/.', 'folder')}
-      {pathField('claude_path', 'Exécutable claude (facultatif)', 'Laisser vide pour le détecter via le PATH du shell.', 'file')}
-      {pathField('signature_image', 'Image de signature (lettres)', 'PNG ou JPG de ta signature manuscrite, insérée entre la formule de politesse et ton nom. Vide ou introuvable = pas de signature.', 'file')}
+      </Fold>
+      <Fold title="Chemins" foldKey="settings.chemins">
+        {pathField('vault_path', 'Coffre Obsidian', 'Racine du coffre (sert au lien obsidian://).', 'folder')}
+        {pathField('profile_path', 'Fiche profil', 'Source unique de vérité, relue à chaque évaluation.', 'file')}
+        {pathField('strategy_note_path', 'Note de stratégie (salaires, où postuler)', 'Transmise à Claude pour calibrer les packages.', 'file')}
+        {pathField('vault_candidatures_path', 'Dossier Candidatures (coffre)', 'Un sous-dossier par candidature.', 'folder')}
+        {pathField('session_candidatures_path', 'Dossier Candidatures (Documents)', 'Copie des Word et PDF hors du coffre, un sous-dossier par candidature.', 'folder')}
+      <label className="switch field" style={{ flexDirection: 'row' }}>
+        <input type="checkbox" checked={!!s.trash_folders_on_close} onChange={(e) => set('trash_folders_on_close', e.target.checked)} />
+        <span>
+          Mettre le dossier de candidature à la corbeille quand l’annonce est supprimée, refusée ou abandonnée <span className="help">(coffre et Documents ; récupérable dans la Corbeille)</span>
+        </span>
+      </label>
+        {pathField('skill_path', 'Skill candidature-ats', 'Dossier contenant SKILL.md et scripts/.', 'folder')}
+        {pathField('claude_path', 'Exécutable claude (facultatif)', 'Laisser vide pour le détecter via le PATH du shell.', 'file')}
+        {pathField('signature_image', 'Image de signature (lettres)', 'PNG ou JPG de ta signature manuscrite, insérée entre la formule de politesse et ton nom. Vide ou introuvable = pas de signature.', 'file')}
+      </Fold>
     </Modal>
   );
 }

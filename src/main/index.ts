@@ -10,7 +10,8 @@ import { startExpress } from './express';
 import { startApplyFeature } from './apply';
 import { checkEnv, resetShellEnv } from './env';
 import { cancelJob, evaluateJob, generateDocuments, prepareInterview } from './pipelines';
-import { getJob, getSettings, getWatch, loadState, newId, removeJob, setSettings, setWatch, upsertJob } from './store';
+import { getJob, getSettings, getWatch, loadState, newId, onJobClosed, removeJob, setSettings, setWatch, upsertJob } from './store';
+import { trashJobFolders } from './dossier';
 import { writeTrackingNote } from './vault';
 import { sendTestAlert } from './alert';
 
@@ -115,6 +116,7 @@ function buildMenu(): void {
 }
 
 function registerIpc(): void {
+  onJobClosed((job) => void trashJobFolders(getSettings(), job, 'close'));
   ipcMain.handle('state:get', () => loadState());
   ipcMain.handle('alert:test', (_e, s: Settings) => sendTestAlert(s));
   ipcMain.handle('settings:save', (_e, s: Settings) => {
@@ -156,8 +158,10 @@ function registerIpc(): void {
     }
     return saved;
   });
-  ipcMain.handle('job:delete', (_e, id: string) => {
+  ipcMain.handle('job:delete', async (_e, id: string) => {
     cancelJob(id);
+    const job = loadState().jobs.find((j) => j.id === id);
+    if (job) await trashJobFolders(getSettings(), job, 'supprimée');
     removeJob(id);
     try {
       writeTrackingNote(getSettings(), loadState().jobs);

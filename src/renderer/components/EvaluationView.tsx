@@ -7,6 +7,7 @@ import {
   Circle,
   CircleDashed,
   Crosshair,
+  Gauge,
   HelpCircle,
   ListChecks,
   Minus,
@@ -125,7 +126,7 @@ export function EvaluationView({
           </div>
         </Callout>
       )}
-      <Card>
+      <Card title="Compatibilité et verdict" icon={<Gauge size={15} />}>
         <div className="score-hero">
           <Ring value={d.overall} label="compatibilité" />
           <div>

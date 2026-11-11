@@ -87,7 +87,7 @@ export function GenerationView({ job, busy, onGenerate, onJobChanged }: { job: J
       ))}
       {!last && (
         <Card>
-          <p className="muted small">Aucun dossier généré pour cette annonce. Les fichiers Word et PDF seront déposés dans le coffre Obsidian et dans le dossier de session.</p>
+          <p className="muted small">Aucun dossier généré pour cette annonce. Les fichiers Word et PDF seront déposés dans le coffre Obsidian et dans le dossier Candidatures des Documents.</p>
         </Card>
       )}
     </div>
@@ -192,7 +192,7 @@ function GenerationResultCard({ run, isLatest }: { run: GenerationRun; isLatest:
                 </button>
               )}
               {f.path_session && (
-                <button className="btn sm ghost" title="Afficher dans le Finder (dossier de session)" onClick={() => void api.revealPath(f.path_session!)}>
+                <button className="btn sm ghost" title="Afficher dans le Finder (dossier Candidatures des Documents)" onClick={() => void api.revealPath(f.path_session!)}>
                   <FolderOpen size={12} />
                 </button>
               )}

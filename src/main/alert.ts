@@ -8,14 +8,15 @@ const TAG = '[ApplyDesk]';   // mails carrying this tag are never read back by t
 
 export function alertQualifies(s: Settings, run: EvaluationRun): boolean {
   const reco = run.evaluation.pitch?.recommendation;
-  const recoOk = reco === 'postuler' || (s.alert_conditional && reco === 'postuler_sous_conditions');
+  const recoOk = s.alert_score_only || reco === 'postuler' || (s.alert_conditional && reco === 'postuler_sous_conditions');
   return recoOk && run.derived.overall >= (s.alert_min_score || 0);
 }
 
 function message(job: Job, run: EvaluationRun): { title: string; body: string; url: string } {
   const ev = run.evaluation;
   const title = `${run.derived.overall} % · ${job.title || ev.meta.title}${job.company ? ` · ${job.company}` : ''}`;
-  const reco = ev.pitch.recommendation === 'postuler' ? 'Postuler' : 'Postuler sous conditions';
+  const RECO: Record<string, string> = { postuler: 'Postuler', postuler_sous_conditions: 'Postuler sous conditions' };
+  const reco = RECO[ev.pitch.recommendation] ?? 'Avis : ne pas postuler';
   const lines = [
     `${reco} — ${ev.pitch.recommendation_reason}`,
     ev.score.verdict_line,
@@ -41,7 +42,7 @@ async function deliver(s: Settings, title: string, body: string, url: string): P
   if (s.alert_channel === 'ntfy') return sendNtfy(s, title, body, url);
   const to = s.alert_mail_to.trim();
   if (!to) throw new Error('Adresse e-mail vide : indique l’adresse dont l’iPhone affiche les notifications.');
-  await sendWithAppleMail({ from: to, to, subject: `${TAG} À postuler : ${title}`, body, attachments: [] });
+  await sendWithAppleMail({ from: to, to, subject: `${TAG} Offre compatible : ${title}`, body, attachments: [] });
 }
 
 /** Called after each evaluation. Sends at most one alert per job (the first evaluation that qualifies). Never throws. */

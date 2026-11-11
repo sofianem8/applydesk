@@ -127,7 +127,7 @@ export function CriteriaCard({ criteria, onSave }: { criteria: WatchCriteria; on
       <label className="switch field" style={{ flexDirection: 'row' }}>
         <input type="checkbox" checked={c.auto_generate} disabled={!c.auto_evaluate} onChange={(e) => set('auto_generate', e.target.checked)} />
         <span>
-          Générer le CV et la lettre quand le score atteint le seuil <span className="help">(skill candidature-ats, fichiers déposés dans le coffre et le dossier de session)</span>
+          Générer le CV et la lettre quand le score atteint le seuil <span className="help">(skill candidature-ats, fichiers déposés dans le coffre et le dossier Candidatures des Documents)</span>
         </span>
       </label>
       <label className="switch field" style={{ flexDirection: 'row' }}>

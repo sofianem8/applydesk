@@ -408,6 +408,8 @@ export interface Settings {
   alert_ntfy_server: string;         // '' = https://ntfy.sh
   alert_ntfy_topic: string;
   alert_mail_replies: boolean;      // ntfy only: also push recruiter replies found by the mailbox watch
+  alert_score_only: boolean;        // alert on the score alone, whatever the recommendation
+  trash_folders_on_close: boolean;  // move the application folders to the Trash when a job is deleted, refused or dropped
 }
 
 /** Job-board watch: sites, what the user is looking for, what was found. */

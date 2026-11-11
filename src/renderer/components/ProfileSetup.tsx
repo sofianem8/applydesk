@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { BookUser, CheckCircle2, ChevronDown, ChevronRight, ExternalLink, FileUp, ListChecks, MessageCircleQuestion, RefreshCw, Save, Trash2 } from 'lucide-react';
+import { CheckCircle2, ChevronDown, ChevronRight, ExternalLink, FileUp, ListChecks, RefreshCw, Save, Trash2 } from 'lucide-react';
 import type { ProfileComposite, ProfileInfo, ProfileQuestion, ProfileSource, Settings } from '@shared/types';
 import { api } from '../api';
 import { Modal } from './Modals';
-import { Callout, formatDate, formatDateTime } from './ui';
+import { Callout, Fold, formatDate, formatDateTime } from './ui';
 
 const KIND_LABEL: Record<ProfileSource['kind'], string> = {
   obsidian: 'Fiche Obsidian',
@@ -226,98 +226,94 @@ export function ProfileSetup({ settings, selectedJobId, onSettingsChanged, onClo
       )}
 
       {/* ---------------------------------------------------------- 1. sources */}
-      <h3 style={{ margin: '14px 0 8px' }}>
-        <BookUser size={14} style={{ verticalAlign: -2, marginRight: 6 }} />
-        Sources du profil
-      </h3>
-      <div className="file">
-        <div className="ficon md">OBS</div>
-        <div style={{ minWidth: 0 }}>
-          <div className="fname">Fiche profil Obsidian {obsidian ? obsidian.exists ? <span className="chip ok">présente</span> : <span className="chip warn">introuvable</span> : <span className="chip">…</span>}</div>
-          <div className="fpath" title={settings.profile_path}>
-            {obsidian?.exists ? `${(obsidian.size / 1024).toFixed(0)} Ko · modifiée le ${obsidian.mtime ? formatDateTime(obsidian.mtime) : '?'} · ` : 'Facultative : l’app fonctionne sans coffre Obsidian · '}
-            {settings.profile_path || '(aucun chemin)'}
+      <Fold title="Sources du profil" foldKey="profile.sources">
+        <div className="file">
+          <div className="ficon md">OBS</div>
+          <div style={{ minWidth: 0 }}>
+            <div className="fname">Fiche profil Obsidian {obsidian ? obsidian.exists ? <span className="chip ok">présente</span> : <span className="chip warn">introuvable</span> : <span className="chip">…</span>}</div>
+            <div className="fpath" title={settings.profile_path}>
+              {obsidian?.exists ? `${(obsidian.size / 1024).toFixed(0)} Ko · modifiée le ${obsidian.mtime ? formatDateTime(obsidian.mtime) : '?'} · ` : 'Facultative : l’app fonctionne sans coffre Obsidian · '}
+              {settings.profile_path || '(aucun chemin)'}
+            </div>
+          </div>
+          <div className="factions">
+            {obsidian?.exists && (
+              <button className="btn sm" onClick={() => void api.openInObsidian(settings.profile_path)}>
+                <ExternalLink size={12} /> Ouvrir dans Obsidian
+              </button>
+            )}
           </div>
         </div>
-        <div className="factions">
-          {obsidian?.exists && (
-            <button className="btn sm" onClick={() => void api.openInObsidian(settings.profile_path)}>
-              <ExternalLink size={12} /> Ouvrir dans Obsidian
+        {documents.map((src) => (
+          <SourceRow key={src.id} src={src} busy={busy} onToggle={(on) => void toggle(src.id, on)} onRemove={() => void remove(src)} />
+        ))}
+        {questionnaire && <SourceRow src={questionnaire} busy={busy} onToggle={(on) => void toggle(questionnaire.id, on)} onRemove={() => void remove(questionnaire)} />}
+        <div className="row" style={{ margin: '10px 0 4px', flexWrap: 'wrap' }}>
+          <button className="btn" disabled={busy} onClick={() => void importDocument()}>
+            {busy ? <span className="spinner" /> : <FileUp size={13} />} Importer un CV ou un document
+          </button>
+          <span className="muted small">.docx, .pdf, .txt, .md, .rtf — converti en texte et relu à chaque évaluation. Réimporter le même fichier remplace l’ancienne version.</span>
+        </div>
+        {importError && <Callout kind="bad">{importError}</Callout>}
+        {importOk && <Callout kind="ok">{importOk}</Callout>}
+        {!obsidian?.exists && settings.profile_path && (
+          <p className="muted small" style={{ marginTop: 6 }}>
+            La fiche Obsidian est une source parmi d’autres : si tu n’utilises pas Obsidian, ignore cette ligne (ou change le chemin dans les réglages, ⌘,).
+          </p>
+        )}
+      </Fold>
+
+      {/* ---------------------------------------------------------- 2. questions */}
+      <Fold title="Compléter par questions" foldKey="profile.questions">
+        <p className="muted small" style={{ marginBottom: 10 }}>
+          Claude relit tes sources{selectedJobId ? ' et l’annonce sélectionnée' : ''} et te pose 8 à 15 questions précises sur ce qui manque pour écrire une candidature vraie et différenciée (dates, chiffres, niveaux réels, ce que tu ne veux <em>pas</em> revendiquer). Tes réponses sont datées et conservées comme source du profil ; en cas de contradiction, la plus récente prime. Un appel Claude sans outil (Sonnet, ≈ 0,1–0,3 $ avec la clé API, ou décompté de l’abonnement) ; rien n’est lancé tant que tu ne cliques pas.
+        </p>
+        <div className="row" style={{ flexWrap: 'wrap' }}>
+          <button className="btn primary" disabled={asking || saving} onClick={() => void ask()}>
+            {asking ? <span className="spinner" /> : <ListChecks size={13} />} {selectedJobId ? 'Poser les questions pour l’annonce sélectionnée' : 'Poser les questions'}
+          </button>
+          {asking && <span className="muted small">{askMessage || 'Claude prépare les questions…'}</span>}
+          {!asking && questions && (
+            <button className="btn sm ghost" onClick={() => void ask()}>
+              <RefreshCw size={12} /> Nouvelles questions
             </button>
           )}
         </div>
-      </div>
-      {documents.map((src) => (
-        <SourceRow key={src.id} src={src} busy={busy} onToggle={(on) => void toggle(src.id, on)} onRemove={() => void remove(src)} />
-      ))}
-      {questionnaire && <SourceRow src={questionnaire} busy={busy} onToggle={(on) => void toggle(questionnaire.id, on)} onRemove={() => void remove(questionnaire)} />}
-      <div className="row" style={{ margin: '10px 0 4px', flexWrap: 'wrap' }}>
-        <button className="btn" disabled={busy} onClick={() => void importDocument()}>
-          {busy ? <span className="spinner" /> : <FileUp size={13} />} Importer un CV ou un document
-        </button>
-        <span className="muted small">.docx, .pdf, .txt, .md, .rtf — converti en texte et relu à chaque évaluation. Réimporter le même fichier remplace l’ancienne version.</span>
-      </div>
-      {importError && <Callout kind="bad">{importError}</Callout>}
-      {importOk && <Callout kind="ok">{importOk}</Callout>}
-      {!obsidian?.exists && settings.profile_path && (
-        <p className="muted small" style={{ marginTop: 6 }}>
-          La fiche Obsidian est une source parmi d’autres : si tu n’utilises pas Obsidian, ignore cette ligne (ou change le chemin dans les réglages, ⌘,).
-        </p>
-      )}
-
-      {/* ---------------------------------------------------------- 2. questions */}
-      <h3 style={{ margin: '22px 0 8px' }}>
-        <MessageCircleQuestion size={14} style={{ verticalAlign: -2, marginRight: 6 }} />
-        Compléter par questions
-      </h3>
-      <p className="muted small" style={{ marginBottom: 10 }}>
-        Claude relit tes sources{selectedJobId ? ' et l’annonce sélectionnée' : ''} et te pose 8 à 15 questions précises sur ce qui manque pour écrire une candidature vraie et différenciée (dates, chiffres, niveaux réels, ce que tu ne veux <em>pas</em> revendiquer). Tes réponses sont datées et conservées comme source du profil ; en cas de contradiction, la plus récente prime. Un appel Claude sans outil (Sonnet, ≈ 0,1–0,3 $ avec la clé API, ou décompté de l’abonnement) ; rien n’est lancé tant que tu ne cliques pas.
-      </p>
-      <div className="row" style={{ flexWrap: 'wrap' }}>
-        <button className="btn primary" disabled={asking || saving} onClick={() => void ask()}>
-          {asking ? <span className="spinner" /> : <ListChecks size={13} />} {selectedJobId ? 'Poser les questions pour l’annonce sélectionnée' : 'Poser les questions'}
-        </button>
-        {asking && <span className="muted small">{askMessage || 'Claude prépare les questions…'}</span>}
-        {!asking && questions && (
-          <button className="btn sm ghost" onClick={() => void ask()}>
-            <RefreshCw size={12} /> Nouvelles questions
-          </button>
-        )}
-      </div>
-      {askError && (
-        <div style={{ marginTop: 8 }}>
-          <Callout kind="bad">{askError}</Callout>
-        </div>
-      )}
-      {savedSource && (
-        <div style={{ marginTop: 8 }}>
-          <Callout kind="ok">
-            Réponses enregistrées : <strong>{savedSource.label}</strong>. Elles seront transmises à la prochaine évaluation, génération ou préparation d’entretien.
-          </Callout>
-        </div>
-      )}
-      {grouped.length > 0 && (
-        <div style={{ marginTop: 12 }}>
-          {grouped.map((g) => (
-            <div key={g.topic} className="section">
-              <h4 style={{ margin: '14px 0 6px' }}>{TOPIC_LABEL[g.topic]}</h4>
-              {g.items.map((q) => (
-                <div className="field" key={q.id}>
-                  <label>{q.question}</label>
-                  <textarea rows={2} placeholder={q.placeholder || 'Ta réponse (laisse vide pour passer)'} value={answers[q.id] ?? ''} onChange={(e) => setAnswers((a) => ({ ...a, [q.id]: e.target.value }))} />
-                  {q.why && <span className="help">{q.why}</span>}
-                </div>
-              ))}
-            </div>
-          ))}
-          <div className="row" style={{ marginTop: 10 }}>
-            <button className="btn primary" disabled={saving || answeredCount === 0} onClick={() => void saveAnswers()}>
-              {saving ? <span className="spinner" /> : <Save size={13} />} Enregistrer les réponses {answeredCount > 0 ? `(${answeredCount})` : ''}
-            </button>
-            <span className="muted small">Les questions laissées vides ne sont pas enregistrées ; tu pourras y revenir.</span>
+        {askError && (
+          <div style={{ marginTop: 8 }}>
+            <Callout kind="bad">{askError}</Callout>
           </div>
-        </div>
-      )}
+        )}
+        {savedSource && (
+          <div style={{ marginTop: 8 }}>
+            <Callout kind="ok">
+              Réponses enregistrées : <strong>{savedSource.label}</strong>. Elles seront transmises à la prochaine évaluation, génération ou préparation d’entretien.
+            </Callout>
+          </div>
+        )}
+        {grouped.length > 0 && (
+          <div style={{ marginTop: 12 }}>
+            {grouped.map((g) => (
+              <div key={g.topic} className="section">
+                <h4 style={{ margin: '14px 0 6px' }}>{TOPIC_LABEL[g.topic]}</h4>
+                {g.items.map((q) => (
+                  <div className="field" key={q.id}>
+                    <label>{q.question}</label>
+                    <textarea rows={2} placeholder={q.placeholder || 'Ta réponse (laisse vide pour passer)'} value={answers[q.id] ?? ''} onChange={(e) => setAnswers((a) => ({ ...a, [q.id]: e.target.value }))} />
+                    {q.why && <span className="help">{q.why}</span>}
+                  </div>
+                ))}
+              </div>
+            ))}
+            <div className="row" style={{ marginTop: 10 }}>
+              <button className="btn primary" disabled={saving || answeredCount === 0} onClick={() => void saveAnswers()}>
+                {saving ? <span className="spinner" /> : <Save size={13} />} Enregistrer les réponses {answeredCount > 0 ? `(${answeredCount})` : ''}
+              </button>
+              <span className="muted small">Les questions laissées vides ne sont pas enregistrées ; tu pourras y revenir.</span>
+            </div>
+          </div>
+        )}
+      </Fold>
 
       {/* ---------------------------------------------------------- 3. preview */}
       <h3 style={{ margin: '22px 0 8px' }}>
