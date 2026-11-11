@@ -37,6 +37,7 @@ export const DEFAULT_SETTINGS: Settings = {
   alert_mail_to: '',
   alert_ntfy_server: '',
   alert_ntfy_topic: '',
+  alert_mail_replies: false,
 };
 
 export const DEFAULT_WATCH: WatchState = {

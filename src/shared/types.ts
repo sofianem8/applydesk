@@ -407,6 +407,7 @@ export interface Settings {
   alert_mail_to: string;
   alert_ntfy_server: string;         // '' = https://ntfy.sh
   alert_ntfy_topic: string;
+  alert_mail_replies: boolean;      // ntfy only: also push recruiter replies found by the mailbox watch
 }
 
 /** Job-board watch: sites, what the user is looking for, what was found. */

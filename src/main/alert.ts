@@ -59,6 +59,18 @@ export async function maybeAlert(s: Settings, job: Job, log: (line: string) => v
   }
 }
 
+/** Recruiter replies found by the mailbox watch, pushed through ntfy (never by e-mail: a mail about a mail would be noise). Never throws. */
+export async function pushMailReplies(s: Settings, lines: string[], log: (line: string) => void): Promise<void> {
+  if (!lines.length || !s.alert_enabled || !s.alert_mail_replies || s.alert_channel !== 'ntfy') return;
+  const title = lines.length === 1 ? 'Réponse à une candidature' : `${lines.length} réponses à des candidatures`;
+  const body = lines.slice(0, 6).join('\n') + (lines.length > 6 ? `\n… et ${lines.length - 6} autre(s)` : '');
+  try {
+    await sendNtfy(s, title, body, '');
+  } catch (e) {
+    log(`Alerte téléphone non envoyée : ${(e as Error).message}`);
+  }
+}
+
 export async function sendTestAlert(s: Settings): Promise<void> {
   await deliver(s, 'Test ApplyDesk', 'Les offres à postuler arriveront ainsi sur ton téléphone et ta montre.', '');
 }

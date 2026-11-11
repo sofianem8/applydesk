@@ -8,6 +8,7 @@ import type { Job, JobStatus, MailAccount, MailAttachment, MailFolder, MailKind,
 import { JOB_STATUS_LABELS, MAIL_KIND_LABELS } from '@shared/types';
 import { MAIL_TRIAGE_SCHEMA } from '@shared/schema';
 import { runClaude } from '../claude';
+import { pushMailReplies } from '../alert';
 import { resolveClaude } from '../env';
 import { extractWithPython } from '../profile';
 import { getJob, getMail, getSettings, loadState, newId, runsDir, setMail, upsertJob } from '../store';
@@ -374,6 +375,7 @@ export async function runMail(win: BrowserWindow | null): Promise<MailRunSummary
     const failed = new Set<string>();
     const done = new Set<string>();
     const notices: string[] = [];
+    const phone: string[] = [];   // every recruiter reply, for the phone / watch push
     if (candidates.length) {
       const claudePath = resolveClaude(getSettings());
       if (!claudePath) throw new Error('CLI claude introuvable : indique son chemin dans les réglages.');
@@ -411,6 +413,11 @@ export async function runMail(win: BrowserWindow | null): Promise<MailRunSummary
             if (!v.related) continue;
             summary.related++;
             recordVerdict(c, v, getMail(), summary, notices);
+            phone.push(
+              `${v.company || c.msg.from_name || 'Recruteur'} — ${MAIL_KIND_LABELS[v.kind]}` +
+                (v.summary ? ` : ${v.summary.slice(0, 140)}` : '') +
+                (c.folder === 'junkemail' ? ' (dans les indésirables)' : ''),
+            );
           }
         } catch (e) {
           for (const c of batch) failed.add(c.key);
@@ -442,6 +449,7 @@ export async function runMail(win: BrowserWindow | null): Promise<MailRunSummary
       const body = notices.slice(0, NOTIFY_MAX).join('\n') + (notices.length > NOTIFY_MAX ? `\n… et ${notices.length - NOTIFY_MAX} autre(s)` : '');
       notify(summary.applied ? 'ApplyDesk — statut mis à jour' : 'ApplyDesk — réponse reçue', body);
     }
+    await pushMailReplies(getSettings(), phone, addLog);
     if (summary.pending) notify('ApplyDesk — réponse à confirmer', `${summary.pending} réponse(s) de recruteur à confirmer dans l’onglet Courrier.`);
     addLog(
       `${summary.accounts} boîte(s), ${summary.scanned} message(s) lus, ${summary.candidates} retenu(s) par le filtre, ${summary.related} réponse(s) de recruteur, ` +

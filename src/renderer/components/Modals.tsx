@@ -247,6 +247,14 @@ export function SettingsModal({ settings, onSave, onClose }: { settings: Setting
               </div>
             </div>
           )}
+          {s.alert_channel === 'ntfy' && (
+            <label className="switch field" style={{ flexDirection: 'row' }}>
+              <input type="checkbox" checked={!!s.alert_mail_replies} onChange={(e) => set('alert_mail_replies', e.target.checked)} />
+              <span>
+                Aussi les réponses de recruteurs reçues par e-mail <span className="help">(repérées par « Courrier des recruteurs »)</span>
+              </span>
+            </label>
+          )}
           <div className="row" style={{ marginBottom: 8 }}>
             <button
               className="btn sm"
