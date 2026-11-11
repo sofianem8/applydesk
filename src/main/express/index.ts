@@ -415,6 +415,7 @@ async function processRequest(id: string): Promise<void> {
       projects_selected: [],
       interviews: [],
       answers: [],
+      origin: 'express',
     };
     upsertJob(job);
     jobId = job.id;

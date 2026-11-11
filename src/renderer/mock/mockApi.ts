@@ -55,6 +55,7 @@ export function createMockApi(): ApplyDeskApi {
   };
   const watchListeners = new Set<(s: WatchState) => void>();
   const jobs: Job[] = [sampleJob(), ...demoJobs()];
+  jobs.push({ ...jobs[jobs.length - 1], id: 'express-demo', company: 'Exemple Conseil', title: 'Consultant(e)', status: 'envoye', origin: 'express', evaluations: [] });
   const mail: MailState = demoMail(jobs);
   const applySessions = new Map<string, ApplySession>();
   const applyListeners = new Set<(s: ApplySession[]) => void>();

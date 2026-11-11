@@ -343,6 +343,7 @@ export interface Job {
   projects_selected: string[];  // vault paths of the projects the user wants used in the dossier
   interviews: InterviewRun[];
   answers: Answer[];
+  origin?: 'express';       // created by « CV express » (memo sent during a recruiting event): shown in its own sidebar section
   /** Every status change, oldest first (used by the dashboard to know when an application was sent, an interview obtained…).
    *  `inferred` marks entries rebuilt from created_at / updated_at for jobs older than this history. */
   status_history?: Array<{ status: JobStatus; at: string; inferred?: boolean; source?: 'mail' | 'express'; mail_id?: string }>;

@@ -33,10 +33,14 @@ function scoreHue(n: number): number {
 
 const COLLAPSED_KEY = 'applydesk.sidebar.collapsed';
 
-function loadCollapsed(): Set<JobStatus> {
+/** Sidebar sections: one per status, plus « CV express » (dossiers made from an event memo, whatever their status). */
+type GroupKey = JobStatus | 'express';
+const EXPRESS_HUE = 24;
+
+function loadCollapsed(): Set<GroupKey> {
   try {
     const raw = localStorage.getItem(COLLAPSED_KEY);
-    return new Set(raw ? (JSON.parse(raw) as JobStatus[]) : []);
+    return new Set(raw ? (JSON.parse(raw) as GroupKey[]) : []);
   } catch {
     return new Set();
   }
@@ -77,8 +81,8 @@ export function Sidebar({
   running?: Record<string, TaskKind>;
 }) {
   const [q, setQ] = useState('');
-  const [collapsed, setCollapsed] = useState<Set<JobStatus>>(loadCollapsed);
-  const toggleGroup = (status: JobStatus) =>
+  const [collapsed, setCollapsed] = useState<Set<GroupKey>>(loadCollapsed);
+  const toggleGroup = (status: GroupKey) =>
     setCollapsed((prev) => {
       const next = new Set(prev);
       if (next.has(status)) next.delete(status);
@@ -95,12 +99,16 @@ export function Sidebar({
   const groups = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const filtered = jobs.filter((j) => !needle || `${j.title} ${j.company} ${j.posting.slice(0, 400)}`.toLowerCase().includes(needle));
-    const map = new Map<JobStatus, Job[]>();
-    for (const j of filtered) map.set(j.status, [...(map.get(j.status) ?? []), j]);
+    const map = new Map<GroupKey, Job[]>();
+    for (const j of filtered) {
+      const k: GroupKey = j.origin === 'express' ? 'express' : j.status;
+      map.set(k, [...(map.get(k) ?? []), j]);
+    }
     // best compatibility score first; unscored postings last; ties: most recent first
     const score = (j: Job) => j.evaluations[0]?.derived.overall ?? -1;
     const byScore = (a: Job, b: Job) => score(b) - score(a) || b.created_at.localeCompare(a.created_at);
-    return GROUP_ORDER.filter((s) => map.has(s)).map((s) => ({ status: s, items: map.get(s)!.sort(byScore) }));
+    const express = map.has('express') ? [{ status: 'express' as GroupKey, items: map.get('express')!.sort((a, b) => b.created_at.localeCompare(a.created_at)) }] : [];
+    return [...express, ...GROUP_ORDER.filter((s) => map.has(s)).map((s) => ({ status: s as GroupKey, items: map.get(s)!.sort(byScore) }))];
   }, [jobs, q]);
 
   return (
@@ -142,14 +150,14 @@ export function Sidebar({
             <button
               type="button"
               className={`job-group-title ${g.status === 'abandonne' ? 'muted-status' : ''} ${collapsed.has(g.status) && !searching ? 'collapsed' : ''}`}
-              style={{ '--sh': STATUS_HUE[g.status] } as CSSProperties}
+              style={{ '--sh': g.status === 'express' ? EXPRESS_HUE : STATUS_HUE[g.status] } as CSSProperties}
               onClick={() => toggleGroup(g.status)}
               aria-expanded={!collapsed.has(g.status) || searching}
               title={collapsed.has(g.status) ? 'Déplier la section' : 'Replier la section'}
             >
               <ChevronRight size={12} className="jg-chevron" />
               <span className="jg-dot" />
-              {JOB_STATUS_LABELS[g.status]}
+              {g.status === 'express' ? 'CV express' : JOB_STATUS_LABELS[g.status]}
               {collapsed.has(g.status) && !searching && g.items.some((j) => running[j.id]) && <span className="jg-running" title="Traitement en cours dans cette section" />}
               <span className="jg-count">{g.items.length}</span>
             </button>
@@ -175,7 +183,7 @@ export function Sidebar({
                     </span>
                   ) : (
                     <span className="ji-sub">
-                      {j.company || 'Entreprise inconnue'} · {formatDate(j.created_at)}
+                      {j.company || 'Entreprise inconnue'}{g.status === 'express' ? ` · ${JOB_STATUS_LABELS[j.status]}` : ''} · {formatDate(j.created_at)}
                     </span>
                   )}
                   {(score != null || task) && <span className="ji-meter" aria-hidden />}
