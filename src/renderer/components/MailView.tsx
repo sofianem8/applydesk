@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { ArrowRight, Check, ChevronDown, ChevronRight, ExternalLink, FileText, Inbox, LogIn, Mail, RefreshCw, ScrollText, ShieldAlert, Trash2, Undo2, X } from 'lucide-react';
-import type { AppleMailAccount, Job, JobStatus, MailMatch, MailRunSummary, MailSettingsPatch, MailState } from '@shared/types';
+import type { AppleMailAccount, ExpressState, Job, JobStatus, MailMatch, MailRunSummary, MailSettingsPatch, MailState } from '@shared/types';
 import { JOB_STATUS_LABELS, MAIL_KIND_LABELS } from '@shared/types';
 import { api } from '../api';
 import { Callout, Card, formatDateTime } from './ui';
+import { ExpressCard } from './ExpressCard';
 
 const STATUS_CHOICES: JobStatus[] = ['envoye', 'entretien', 'offre', 'refus', 'abandonne'];
 const KIND_CHIP: Record<MailMatch['kind'], string> = { accuse_reception: '', refus: 'bad', entretien: 'ok', demande_info: 'warn', offre: 'ok', autre: '' };
@@ -178,7 +179,7 @@ function SetupGuide() {
   );
 }
 
-export function MailView({ initial, jobs, onOpenJob, onJobsChanged }: { initial: MailState; jobs: Job[]; onOpenJob: (id: string) => void; onJobsChanged: () => void }) {
+export function MailView({ initial, express, jobs, onOpenJob, onJobsChanged }: { initial: MailState; express: ExpressState; jobs: Job[]; onOpenJob: (id: string) => void; onJobsChanged: () => void }) {
   const [state, setState] = useState<MailState>(initial);
   const [busy, setBusy] = useState<'run' | 'connect' | null>(null);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
@@ -417,6 +418,7 @@ export function MailView({ initial, jobs, onOpenJob, onJobsChanged }: { initial:
               Lance une première vérification : elle lit les {state.lookback_days} derniers jours (réception et indésirables). Seuls les messages qui ressemblent à une réponse de recruteur sont envoyés à Claude pour être classés.
             </Callout>
           )}
+          {ready && <ExpressCard initial={express} onOpenJob={onOpenJob} onError={(m) => say(m, true)} />}
           <Card title={`À confirmer${pending.length ? ` (${pending.length})` : ''}`} icon={<Check size={15} />}>
             {pending.length === 0 ? (
               <p className="muted small" style={{ padding: '6px 0' }}>Rien à confirmer. Les réponses dont la candidature n’est pas identifiée, ou dont le sens est incertain, apparaîtront ici.</p>

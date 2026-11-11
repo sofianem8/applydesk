@@ -253,7 +253,7 @@ export function App() {
       {view === 'dashboard' && state ? (
         <DashboardView jobs={state.jobs} watch={state.watch} onOpenJob={(id) => { setView('jobs'); setSelectedId(id); setTab('annonce'); }} />
       ) : view === 'mail' && state ? (
-        <MailView initial={state.mail} jobs={state.jobs} onOpenJob={(id) => { setView('jobs'); setSelectedId(id); setTab('annonce'); }} onJobsChanged={() => void refresh()} />
+        <MailView initial={state.mail} express={state.express} jobs={state.jobs} onOpenJob={(id) => { setView('jobs'); setSelectedId(id); setTab('annonce'); }} onJobsChanged={() => void refresh()} />
       ) : view === 'watch' && state ? (
         <WatchView initial={state.watch} jobs={state.jobs} onOpenJob={(id) => { setView('jobs'); setSelectedId(id); setTab('evaluation'); }} onJobsChanged={() => void refresh()} />
       ) : (

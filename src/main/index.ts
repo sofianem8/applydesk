@@ -6,6 +6,7 @@ import { askProfileQuestions, composeProfile, importProfileDocument, saveQuestio
 import { localDay, precisionLine, syncPrecisionSection } from './precisions';
 import { createJobFromFinding, runWatch, startWatchScheduler } from './watch';
 import { startMailWatch } from './mail';
+import { startExpress } from './express';
 import { startApplyFeature } from './apply';
 import { checkEnv, resetShellEnv } from './env';
 import { cancelJob, evaluateJob, generateDocuments, prepareInterview } from './pipelines';
@@ -318,6 +319,7 @@ app.whenReady().then(() => {
   createWindow();
   startWatchScheduler(() => win);
   startMailWatch(() => win);
+  startExpress(() => win);
   startApplyFeature(() => win);
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

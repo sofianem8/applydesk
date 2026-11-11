@@ -474,3 +474,20 @@ export const GENERATION_SCHEMA = {
     notes: str,
   },
 } as const;
+
+// Output contract of the CV express brief: who the recruiter works for and what the role is, before generating.
+export const EXPRESS_BRIEF_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['company', 'company_basis', 'company_confidence', 'title', 'lang', 'event', 'recruiter_name', 'posting'],
+  properties: {
+    company: str,
+    company_basis: str,
+    company_confidence: { type: 'number' },
+    title: str,
+    lang: { type: 'string', enum: ['fr', 'en'] },
+    event: str,
+    recruiter_name: str,
+    posting: str,
+  },
+} as const;

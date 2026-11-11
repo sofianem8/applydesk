@@ -260,6 +260,7 @@ export interface GenerateOptions {
   theme?: string | { accent: string; name?: string };
   instructions?: string;
   cover_email?: { wanted: boolean; lang: 'fr' | 'en' };
+  model?: string;           // overrides settings.model_gen (CV express)
 }
 
 export interface GenerationRun {
@@ -344,7 +345,7 @@ export interface Job {
   answers: Answer[];
   /** Every status change, oldest first (used by the dashboard to know when an application was sent, an interview obtained…).
    *  `inferred` marks entries rebuilt from created_at / updated_at for jobs older than this history. */
-  status_history?: Array<{ status: JobStatus; at: string; inferred?: boolean; source?: 'mail'; mail_id?: string }>;
+  status_history?: Array<{ status: JobStatus; at: string; inferred?: boolean; source?: 'mail' | 'express'; mail_id?: string }>;
 }
 
 /** Where the facts about the candidate come from. The Obsidian sheet is one source among others; the app works without it. */
@@ -590,11 +591,59 @@ export interface MailRunSummary {
 
 export type MailSettingsPatch = Partial<Pick<MailState, 'client_id' | 'tenant' | 'enabled' | 'interval_minutes' | 'lookback_days' | 'auto_apply' | 'min_confidence' | 'read_pdf'>>;
 
+/** « CV express »: a mail the candidate sends to himself during a recruiting event (recruiter address, role) becomes a CV sent to the recruiter, or dropped in iCloud Drive. */
+export interface ExpressRequest {
+  id: string;
+  received_at: string;
+  account_address: string;           // mailbox the request arrived in (the reply and the sending use it)
+  from_address: string;              // the candidate's own address that sent the request (gets the confirmation)
+  subject: string;
+  raw: string;                       // body of the request (trimmed)
+  recruiter_email: string;           // '' = none given: the CV goes to iCloud Drive only
+  recruiter_name: string;
+  company: string;                   // given, or deduced from the recruiter's domain
+  company_basis: string;             // how the company was found (« indiquée », « domaine pwc.com »…)
+  title: string;
+  event: string;
+  lang: 'fr' | 'en' | null;
+  job_id: string | null;
+  state: 'en_attente' | 'en_cours' | 'envoye' | 'icloud' | 'a_verifier' | 'erreur';
+  step: string;                      // what is happening now / what happened
+  sent_at: string | null;
+  icloud_dir: string | null;
+  cost_usd: number | null;
+  error: string | null;
+}
+
+export interface ExpressState {
+  enabled: boolean;                  // watch the mailboxes for requests
+  enabled_at: string | null;         // only requests received after this are handled (never the old mail)
+  interval_minutes: number;
+  trigger_senders: string[];         // addresses allowed to send a request ([] = the watched mailboxes' own addresses)
+  send_from: string;                 // address the CV is sent from ('' = the mailbox the memo arrived in)
+  auto_send: boolean;                // send to the recruiter without review (false = iCloud + confirmation only)
+  attach_letter: boolean;            // also attach the cover letter (default: CV only, as after a meeting)
+  confirm_to_self: boolean;          // reply to the candidate with the CV and what was done
+  icloud_dir: string;                // where the documents are dropped
+  lang: 'auto' | 'fr' | 'en';
+  model: string;                     // '' = same model as the generation
+  max_per_day: number;
+  today: { date: string; count: number };
+  seen_ids: string[];
+  last_check_at: string | null;
+  requests: ExpressRequest[];
+  running: boolean;
+  log: string[];
+}
+
+export type ExpressSettingsPatch = Partial<Pick<ExpressState, 'enabled' | 'interval_minutes' | 'trigger_senders' | 'send_from' | 'auto_send' | 'attach_letter' | 'confirm_to_self' | 'icloud_dir' | 'lang' | 'model' | 'max_per_day'>>;
+
 export interface AppState {
   settings: Settings;
   jobs: Job[];
   watch: WatchState;
   mail: MailState;
+  express: ExpressState;
 }
 
 /** Outcome of writing a job's precisions into the Obsidian sheet. */
@@ -688,6 +737,13 @@ export interface ApplyDeskApi {
   mailUndo(matchId: string): Promise<MailState>;                    // puts back the status a reply changed automatically
   mailOpen(matchId: string): Promise<void>;                         // opens the message in Outlook on the web
   onMail(cb: (state: MailState) => void): () => void;
+  // CV express (recruiting events)
+  expressSaveSettings(patch: ExpressSettingsPatch): Promise<ExpressState>;
+  expressRunNow(): Promise<ExpressState>;                           // checks the mailboxes for requests now
+  expressRetry(requestId: string): Promise<ExpressState>;
+  expressSendNow(requestId: string): Promise<ExpressState>;         // a request left « à vérifier »: send it as it is
+  expressDismiss(requestId: string): Promise<ExpressState>;
+  onExpress(cb: (state: ExpressState) => void): () => void;
   deleteJob(id: string): Promise<void>;
   evaluate(id: string): Promise<Job>;
   generate(id: string, lang: 'fr' | 'en', options?: GenerateOptions): Promise<Job>;

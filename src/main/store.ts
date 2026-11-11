@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { app } from 'electron';
-import type { AppState, Job, MailState, Settings, WatchFinding, WatchState } from '@shared/types';
+import type { AppState, ExpressState, Job, MailState, Settings, WatchFinding, WatchState } from '@shared/types';
 
 const HOME = os.homedir();
 const VAULT = path.join(HOME, 'Documents/Obsidian');
@@ -74,6 +74,27 @@ export const DEFAULT_MAIL: MailState = {
   log: [],
 };
 
+export const DEFAULT_EXPRESS: ExpressState = {
+  enabled: false,
+  enabled_at: null,
+  interval_minutes: 2,
+  trigger_senders: [],
+  send_from: '',
+  auto_send: true,
+  attach_letter: false,
+  confirm_to_self: true,
+  icloud_dir: path.join(HOME, 'Library/Mobile Documents/com~apple~CloudDocs/ApplyDesk/CV express'),
+  lang: 'en',
+  model: '',
+  max_per_day: 15,
+  today: { date: '', count: 0 },
+  seen_ids: [],
+  last_check_at: null,
+  requests: [],
+  running: false,
+  log: [],
+};
+
 let state: AppState | null = null;
 
 function storePath(): string {
@@ -111,11 +132,21 @@ export function loadState(): AppState {
         log: Array.isArray(parsed.mail?.log) ? parsed.mail!.log : [],
         running: false,
       },
+      express: {
+        ...DEFAULT_EXPRESS,
+        ...(parsed.express ?? {}),
+        trigger_senders: Array.isArray(parsed.express?.trigger_senders) ? parsed.express!.trigger_senders : [],
+        seen_ids: Array.isArray(parsed.express?.seen_ids) ? parsed.express!.seen_ids : [],
+        // a request interrupted by a restart is shown as such (it can be retried)
+        requests: Array.isArray(parsed.express?.requests) ? parsed.express!.requests.map((r) => (r.state === 'en_cours' ? { ...r, state: 'erreur' as const, error: 'Interrompu (ApplyDesk a été fermé pendant le traitement).' } : r)) : [],
+        log: Array.isArray(parsed.express?.log) ? parsed.express!.log : [],
+        running: false,
+      },
       settings: { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) },
       jobs: Array.isArray(parsed.jobs) ? (parsed.jobs as Job[]).map((j) => ({ ...j, reading_selected: Array.isArray(j.reading_selected) ? j.reading_selected : [], projects_selected: Array.isArray(j.projects_selected) ? j.projects_selected : [], interviews: Array.isArray(j.interviews) ? j.interviews : [], answers: Array.isArray(j.answers) ? j.answers : [], status_history: Array.isArray(j.status_history) ? j.status_history : inferHistory(j) })) : [],
     };
   } catch {
-    state = { settings: { ...DEFAULT_SETTINGS }, jobs: [], watch: JSON.parse(JSON.stringify(DEFAULT_WATCH)) as WatchState, mail: JSON.parse(JSON.stringify(DEFAULT_MAIL)) as MailState };
+    state = { settings: { ...DEFAULT_SETTINGS }, jobs: [], watch: JSON.parse(JSON.stringify(DEFAULT_WATCH)) as WatchState, mail: JSON.parse(JSON.stringify(DEFAULT_MAIL)) as MailState, express: JSON.parse(JSON.stringify(DEFAULT_EXPRESS)) as ExpressState };
   }
   // findings linked by hand before this sync existed may still read « Nouvelle » although their job was evaluated
   for (const job of state.jobs) syncFindingsWithJob(state.watch, job);
@@ -185,6 +216,17 @@ export function setMail(m: MailState): MailState {
   st.mail = m;
   saveState();
   return st.mail;
+}
+
+export function getExpress(): ExpressState {
+  return loadState().express;
+}
+
+export function setExpress(x: ExpressState): ExpressState {
+  const st = loadState();
+  st.express = x;
+  saveState();
+  return st.express;
 }
 
 export function getJob(id: string): Job {

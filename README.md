@@ -45,6 +45,18 @@ L'onglet « Courrier des recruteurs » lit les boîtes mail surveillées (app Ma
 - **Statuts** : quand la réponse est claire (confiance au-dessus du seuil, 80 % par défaut), le statut avance tout seul (accusé → Envoyée, invitation → Entretien, offre → Offre reçue, refus → Refus), avec une notification macOS et une entrée d'historique marquée « mail ». Un statut ne recule jamais tout seul ; une candidature close ou non identifiée passe par « À confirmer ». Chaque mise à jour automatique peut être annulée.
 - **Rythme** : première vérification à la main (elle lit les 60 derniers jours par défaut), puis toutes les 30 minutes tant que l'app est ouverte.
 
+## CV express (événements de recrutement)
+
+Pendant un salon ou une journée de recrutement, le candidat s'envoie un mail-mémo (objet « CV », ou une ligne « Type de poste : ») :
+
+```
+Mail du recruteur : prenom.nom@entreprise.com
+Type de poste : Consultant
+Langue : FR        (facultatif ; langue par défaut réglable, anglais d'origine)
+```
+
+Tant que le Mac est éveillé et l'app ouverte, ApplyDesk repère le mémo dans les boîtes de l'app Mail (seulement s'il vient d'une adresse du candidat, et reçu après l'activation), Claude le lit en entier, déduit l'entreprise du domaine de l'adresse si elle n'est pas donnée (recherche web, jamais pour un domaine de messagerie grand public), reconstitue une fiche de poste, puis le skill génère le CV. Le CV part au recruteur par l'app Mail depuis l'adresse choisie, une copie va dans iCloud Drive (`ApplyDesk/CV express`) et le candidat reçoit une confirmation (objet `[ApplyDesk]`) avec le CV. Sans adresse de recruteur, le CV va seulement dans iCloud Drive et dans la confirmation. Un mail d'accompagnement vide ou contenant des passages à compléter n'est jamais envoyé : la demande passe « À vérifier ». Réglages dans la carte « CV express » de l'onglet Courrier des recruteurs (envoi sans relecture, lettre jointe, adresse d'envoi, langue, modèle, plafond par jour).
+
 ## Postuler avec Claude
 
 Quand le dossier est prêt, la carte « Postuler avec Claude » de l'onglet Candidature ouvre l'offre (lien de l'onglet Annonce) dans une **fenêtre de navigateur d'ApplyDesk**, et Claude remplit le formulaire du site.

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { ApplyDeskApi, ApplySession, MailState, ProgressEvent, WatchState } from '@shared/types';
+import type { ApplyDeskApi, ApplySession, ExpressState, MailState, ProgressEvent, WatchState } from '@shared/types';
 
 const api: ApplyDeskApi = {
   getState: () => ipcRenderer.invoke('state:get'),
@@ -45,6 +45,16 @@ const api: ApplyDeskApi = {
     const handler = (_: unknown, s: MailState) => cb(s);
     ipcRenderer.on('mail', handler);
     return () => ipcRenderer.removeListener('mail', handler);
+  },
+  expressSaveSettings: (patch) => ipcRenderer.invoke('express:settings', patch),
+  expressRunNow: () => ipcRenderer.invoke('express:run'),
+  expressRetry: (id) => ipcRenderer.invoke('express:retry', id),
+  expressSendNow: (id) => ipcRenderer.invoke('express:send', id),
+  expressDismiss: (id) => ipcRenderer.invoke('express:dismiss', id),
+  onExpress: (cb) => {
+    const handler = (_: unknown, s: ExpressState) => cb(s);
+    ipcRenderer.on('express', handler);
+    return () => ipcRenderer.removeListener('express', handler);
   },
   applyStart: (jobId) => ipcRenderer.invoke('apply:start', jobId),
   applyContinue: (jobId, message) => ipcRenderer.invoke('apply:continue', jobId, message),

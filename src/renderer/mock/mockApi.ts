@@ -1,4 +1,4 @@
-import type { AppState, ApplyDeskApi, ApplySession, Job, MailState, ProfileSource, ProgressEvent, Settings, WatchFinding, WatchSite, WatchState } from '@shared/types';
+import type { AppState, ApplyDeskApi, ApplySession, ExpressState, Job, MailState, ProfileSource, ProgressEvent, Settings, WatchFinding, WatchSite, WatchState } from '@shared/types';
 import { SAMPLE_EVALUATION, SAMPLE_GENERATION, SAMPLE_INTERVIEW, sampleJob } from './fixture';
 
 /** Browser-only stand-in for the Electron bridge, used to design the UI outside Electron. */
@@ -65,6 +65,21 @@ export function createMockApi(): ApplyDeskApi {
     mailListeners.forEach((l) => l(copy));
     return copy;
   };
+  const express: ExpressState = {
+    enabled: true, enabled_at: day(-1), interval_minutes: 2, trigger_senders: [], send_from: '', auto_send: true, attach_letter: false, confirm_to_self: true,
+    icloud_dir: '/Users/exemple/Library/Mobile Documents/com~apple~CloudDocs/ApplyDesk/CV express', lang: 'en', model: '', max_per_day: 15,
+    today: { date: day(0).slice(0, 10), count: 2 }, seen_ids: [], last_check_at: day(0), running: false, log: ['CV envoyé à recrutement@exemple-conseil.test (Exemple Conseil)'],
+    requests: [
+      { id: 'x1', received_at: day(0), account_address: 'candidat@outlook.test', from_address: 'candidat@outlook.test', subject: 'CV', raw: 'Mail du recruteur : recrutement@exemple-conseil.test\nType de poste : Consultant', recruiter_email: 'recrutement@exemple-conseil.test', recruiter_name: '', company: 'Exemple Conseil', company_basis: 'domaine exemple-conseil.test', title: 'Consultant(e)', event: 'Salon de l’emploi', lang: 'en', job_id: 'sample', state: 'envoye', step: 'Envoyé à recrutement@exemple-conseil.test', sent_at: day(0), icloud_dir: '/icloud/CV express/Exemple', cost_usd: 1.8, error: null },
+      { id: 'x2', received_at: day(0), account_address: 'candidat@outlook.test', from_address: 'candidat@outlook.test', subject: 'CV express', raw: 'Type de poste : Data analyst\nEntreprise : Fabrikam', recruiter_email: '', recruiter_name: '', company: 'Fabrikam', company_basis: 'indiquée dans le mémo', title: 'Data Analyst', event: '', lang: 'fr', job_id: null, state: 'en_cours', step: 'Génération du CV…', sent_at: null, icloud_dir: null, cost_usd: null, error: null },
+    ],
+  };
+  const expressListeners = new Set<(s: ExpressState) => void>();
+  const pushExpress = () => {
+    const copy = { ...express, requests: [...express.requests] };
+    expressListeners.forEach((l) => l(copy));
+    return copy;
+  };
   const emit = (e: ProgressEvent) => listeners.forEach((l) => l(e));
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   const find = (id: string) => {
@@ -75,7 +90,7 @@ export function createMockApi(): ApplyDeskApi {
 
   return {
     async getState(): Promise<AppState> {
-      return { settings, jobs, watch, mail };
+      return { settings, jobs, watch, mail, express };
     },
     async saveSettings(s) {
       Object.assign(settings, s);
@@ -295,6 +310,30 @@ export function createMockApi(): ApplyDeskApi {
     onApply(cb) {
       applyListeners.add(cb);
       return () => applyListeners.delete(cb);
+    },
+    async expressSaveSettings(patch) {
+      Object.assign(express, patch);
+      return pushExpress();
+    },
+    async expressRunNow() {
+      express.last_check_at = new Date().toISOString();
+      return pushExpress();
+    },
+    async expressRetry(id) {
+      express.requests = express.requests.map((r) => (r.id === id ? { ...r, state: 'en_attente', error: null } : r));
+      return pushExpress();
+    },
+    async expressSendNow(id) {
+      express.requests = express.requests.map((r) => (r.id === id ? { ...r, state: 'envoye', sent_at: new Date().toISOString() } : r));
+      return pushExpress();
+    },
+    async expressDismiss(id) {
+      express.requests = express.requests.filter((r) => r.id !== id);
+      return pushExpress();
+    },
+    onExpress(cb) {
+      expressListeners.add(cb);
+      return () => expressListeners.delete(cb);
     },
     onMail(cb) {
       mailListeners.add(cb);
