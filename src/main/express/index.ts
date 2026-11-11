@@ -289,7 +289,7 @@ function today(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-async function brief(r: ExpressRequest, runDir: string): Promise<{ company: string; company_basis: string; title: string; lang: 'fr' | 'en'; event: string; recruiter_name: string; posting: string; cost: number | null }> {
+async function brief(r: ExpressRequest, runDir: string): Promise<{ company: string; company_basis: string; title: string; lang: 'fr' | 'en'; event: string; recruiter_name: string; posting: string; brand: string | null; cost: number | null }> {
   const settings = getSettings();
   const x = getExpress();
   const claudePath = resolveClaude(settings);
@@ -311,7 +311,7 @@ async function brief(r: ExpressRequest, runDir: string): Promise<{ company: stri
     PROFILE: profile || '(profil indisponible)',
   });
   fs.writeFileSync(path.join(runDir, 'brief-prompt.md'), prompt, 'utf8');
-  const res = await runClaude<{ company: string; company_basis: string; company_confidence: number; title: string; lang: 'fr' | 'en'; event: string; recruiter_name: string; posting: string }>({
+  const res = await runClaude<{ company: string; company_basis: string; company_confidence: number; title: string; lang: 'fr' | 'en'; event: string; recruiter_name: string; posting: string; brand_color_hex: string | null; brand_color_note: string }>({
     claudePath,
     prompt,
     schema: EXPRESS_BRIEF_SCHEMA,
@@ -332,6 +332,8 @@ async function brief(r: ExpressRequest, runDir: string): Promise<{ company: stri
     event: r.event || o.event,
     recruiter_name: r.recruiter_name || o.recruiter_name,
     posting: o.posting.trim(),
+    // the brand colour only when the company itself is retained (not a guess from a webmail domain)
+    brand: (r.company || o.company_confidence >= 60) && o.brand_color_hex && /^#?[0-9a-f]{6}$/i.test(o.brand_color_hex.trim()) ? `#${o.brand_color_hex.trim().replace(/^#/, '')}` : null,
     cost: res.cost_usd,
   };
 }
@@ -341,7 +343,7 @@ function expressInstructions(r: ExpressRequest, willSend: boolean): string {
     'MODE CV EXPRESS : il n’y a pas d’annonce. Le candidat a rencontré ce recruteur lors d’un événement de recrutement et lui a promis son CV.',
     'Le champ `posting` est une fiche reconstituée (poste visé, entreprise, missions habituelles) : ne jamais citer une exigence ou une mission comme si elle venait d’une annonce, ne jamais écrire « suite à votre annonce ».',
     'CV ciblé sur le poste visé dans cette entreprise ; lettre courte qui rappelle la rencontre plutôt qu’une annonce.',
-    `Mail d’accompagnement de 60 à 110 mots : rappeler la rencontre${r.event ? ` (${r.event})` : ''}${r.recruiter_name ? `, s’adresser à ${r.recruiter_name}` : ''}, dire que le CV est joint${getExpress().attach_letter ? ' avec une lettre de motivation' : ''}, proposer un échange. Objet court et explicite.`,
+    `Mail d’accompagnement de 60 à 110 mots : rappeler la rencontre${r.event ? ` (${r.event})` : ''}${r.recruiter_name ? `, s’adresser à ${r.recruiter_name}` : ''}, ${getExpress().attach_letter ? 'dire que le CV et une lettre de motivation sont joints' : 'dire que le CV est joint ; seul le CV est joint, ne pas mentionner de lettre de motivation'}, proposer un échange. Objet court et explicite.`,
   ];
   if (willSend)
     lines.push('Ce dossier part automatiquement chez le recruteur, sans relecture : aucun crochet, aucune formule à compléter, aucun élément incertain, aucun mot-clé non étayé par la fiche. Dans le doute, l’omettre.');
@@ -391,7 +393,7 @@ async function processRequest(id: string): Promise<void> {
   r = patchRequest(id, { state: 'en_cours', error: null, step: r.company ? 'Préparation de la fiche du poste…' : 'Recherche de l’entreprise à partir de l’adresse du recruteur…' });
   const b = await brief(r, runDir);
   r = patchRequest(id, { company: b.company, company_basis: b.company_basis, title: b.title, lang: b.lang, event: b.event, recruiter_name: b.recruiter_name, cost_usd: b.cost, step: 'Génération du CV…' });
-  addLog(`${b.company || 'Entreprise non identifiée'}${b.company_basis ? ` (${b.company_basis})` : ''} · ${b.title} · ${b.lang.toUpperCase()}`);
+  addLog(`${b.company || 'Entreprise non identifiée'}${b.company_basis ? ` (${b.company_basis})` : ''} · ${b.title} · ${b.lang.toUpperCase()}${b.brand ? ` · couleur ${b.brand}` : ' · couleurs par défaut'}`);
 
   // 2. a job like any other, so the dossier shows in the app and the dashboard
   let jobId = r.job_id;
@@ -423,6 +425,7 @@ async function processRequest(id: string): Promise<void> {
   const willSend = !!r.recruiter_email && x.auto_send;
   const job = await generateDocuments(currentWin, jobId, b.lang, {
     cover_email: { wanted: true, lang: b.lang },
+    theme: b.brand ? { accent: b.brand, name: b.company } : 'default',
     instructions: expressInstructions(r, willSend),
     model: x.model || undefined,
   });

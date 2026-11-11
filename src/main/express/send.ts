@@ -24,6 +24,17 @@ const SCRIPT = [
   // Mail needs a moment to load the attachments before sending, or it sends without them
   'delay ((count of argv) - 3)',
   'set ok to send m',
+  // Exchange accounts keep the draft Mail autosaved while the attachments loaded: it is moved to the trash
+  'delay 5',
+  'try',
+  'repeat with acc in accounts',
+  'if (email addresses of acc) contains theSender then',
+  'repeat with mb in mailboxes of acc',
+  'if {"Drafts", "Brouillons", "Draft", "Entwürfe"} contains (name of mb) then delete (every message of mb whose subject is theSubject)',
+  'end repeat',
+  'end if',
+  'end repeat',
+  'end try',
   'return ok as string',
   'end tell',
   'end run',

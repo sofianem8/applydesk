@@ -479,7 +479,7 @@ export const GENERATION_SCHEMA = {
 export const EXPRESS_BRIEF_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['company', 'company_basis', 'company_confidence', 'title', 'lang', 'event', 'recruiter_name', 'posting'],
+  required: ['company', 'company_basis', 'company_confidence', 'title', 'lang', 'event', 'recruiter_name', 'posting', 'brand_color_hex', 'brand_color_note'],
   properties: {
     company: str,
     company_basis: str,
@@ -489,5 +489,7 @@ export const EXPRESS_BRIEF_SCHEMA = {
     event: str,
     recruiter_name: str,
     posting: str,
+    brand_color_hex: { type: ['string', 'null'] },
+    brand_color_note: str,
   },
 } as const;
