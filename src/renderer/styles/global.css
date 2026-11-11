@@ -2640,3 +2640,7 @@ table.tbl {
   color: var(--accent);
   border-color: transparent;
 }
+
+.lucide.spin {
+  animation: spin 0.8s linear infinite;
+}

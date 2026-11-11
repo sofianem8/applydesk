@@ -736,6 +736,8 @@ export interface ApplyDeskApi {
   saveSettings(s: Settings): Promise<Settings>;
   testAlert(s: Settings): Promise<void>;
   createJob(input: { posting: string; source_url?: string; title?: string; company?: string }): Promise<Job>;
+  /** Reads the posting at `url` (Workday API or rendered page) into the job: text, link, title if empty. */
+  importJobUrl(id: string, url: string): Promise<Job>;
   updateJob(id: string, patch: Partial<Pick<Job, 'posting' | 'source_url' | 'title' | 'company' | 'notes' | 'status' | 'reading_selected' | 'projects_selected' | 'answers' | 'chat'>>): Promise<Job>;
   syncProfile(jobId: string): Promise<ProfileSyncResult>;   // writes the job's precisions flagged « Dans la fiche » into the Obsidian sheet
   // profile sources (no-vault mode)

@@ -7,8 +7,8 @@ import { lastScheduledSlot } from '@shared/schedule';
 import { evaluateJob, generateDocuments } from '../pipelines';
 import { composeProfile } from '../profile';
 import { getJob, getSettings, getWatch, newId, runsDir, setWatch, upsertJob } from '../store';
-import { fetchDetailPlain, fetchListingPlain, normalizeUrl, type ListingItem } from './adapters';
-import { CHALLENGE_MESSAGE, fetchGenericDetail, fetchGenericListing, openSiteWindow } from './generic';
+import { fetchDetailPlain, fetchListingPlain, fetchWorkdayDetail, normalizeUrl, type ListingItem } from './adapters';
+import { CHALLENGE_MESSAGE, fetchGenericDetail, fetchGenericListing, fetchGenericPage, openSiteWindow } from './generic';
 import { excludedBy, isUnavailableError, triageItems, type KnownFinding, type TriageInput, type TriageResult } from './triage';
 import { daysUntil, extractDeadline, extractReference, findDuplicate } from './dedup';
 import { detailsFor, type DetailsInput } from './details';
@@ -675,6 +675,73 @@ export async function createJobFromFinding(win: BrowserWindow | null, findingId:
   patchFinding(findingId, { job_id: job.id, error: null, status: finding.status === 'error' ? 'new' : finding.status });
   addLog(`Annonce créée à la main : ${finding.title}`);
   return job;
+}
+
+// ---------------------------------------------------------------------------------------------- import from a link
+
+/** « Technology & Architecture Analyst | Deloitte Luxembourg » → « Technology & Architecture Analyst » (default only). */
+function cleanPageTitle(title: string): string {
+  const parts = (title ?? '').split(/\s+[|–—]\s+|\s+-\s+/).map((s) => s.trim()).filter(Boolean);
+  const first = (parts[0] ?? '').replace(/\s+(job details|job description|offre d.emploi|détails de l.offre)\s*$/i, '').trim();
+  return /^(careers?|jobs?|carrières?|emplois?|home|accueil)$/i.test(first) ? '' : first.slice(0, 160);
+}
+
+export interface ImportedPosting {
+  url: string;
+  posting: string;
+  title: string;
+}
+
+/** Reads a posting from its link: Workday through its JSON API, every other site in the hidden window of the watch. */
+export async function readPostingFromUrl(rawUrl: string): Promise<ImportedPosting> {
+  let u: URL;
+  try {
+    u = new URL(rawUrl.trim().replace(/&amp;/g, '&'));
+  } catch {
+    throw new Error('Lien invalide : colle l’adresse complète de l’annonce (https://…)');
+  }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('Lien invalide : seules les adresses http(s) sont acceptées');
+  const url = u.toString();
+  if (/myworkdayjobs\.com$/i.test(u.hostname)) {
+    try {
+      const text = (await fetchWorkdayDetail(url)).trim();
+      if (text.length >= MIN_POSTING_CHARS) return { url, posting: text, title: text.split('\n')[0].trim().slice(0, 160) };
+    } catch {
+      /* fall back to the rendered page */
+    }
+  }
+  let page: { title: string; url: string; text: string };
+  try {
+    page = await fetchGenericPage(url);
+  } catch (e) {
+    const msg = errMsg(e);
+    if (msg === CHALLENGE_MESSAGE) {
+      openSiteWindow(url, u.hostname);
+      throw new Error('Le site demande une vérification anti-robot : passe-la dans la fenêtre qui vient de s’ouvrir, puis relance « Lire l’annonce »');
+    }
+    throw new Error(`Impossible de lire la page : ${msg}`);
+  }
+  const text = page.text.trim();
+  if (text.length < MIN_POSTING_CHARS) throw new Error('Texte de l’annonce introuvable ou trop court sur la page (annonce expirée ou page de connexion ?)');
+  return { url, posting: text, title: cleanPageTitle(page.title) };
+}
+
+/** Fills a job from a link (posting, link, title if empty, note) and links the watch finding with the same link, if any. */
+export async function importJobFromUrl(win: BrowserWindow | null, jobId: string, rawUrl: string): Promise<Job> {
+  if (win) currentWin = win;
+  const read = await readPostingFromUrl(rawUrl);
+  const job = getJob(jobId);
+  const key = normalizeUrl(read.url);
+  const finding = getWatch().findings.find((f) => normalizeUrl(f.url) === key);
+  job.posting = read.posting;
+  job.source_url = read.url;
+  if (!job.title.trim()) job.title = (finding?.title || read.title).trim();
+  if (!job.company.trim() && finding?.company) job.company = finding.company.trim();
+  const line = `Importée depuis le lien le ${new Date().toLocaleDateString('fr-FR')}`;
+  if (!job.notes.includes('Importée depuis le lien')) job.notes = job.notes.trim() ? `${job.notes.trim()}\n${line}` : line;
+  const saved = upsertJob(job);
+  if (finding && !finding.job_id) patchFinding(finding.id, { job_id: saved.id, error: null });
+  return saved;
 }
 
 // ---------------------------------------------------------------------------------------------- scheduler

@@ -122,6 +122,11 @@ export function createMockApi(): ApplyDeskApi {
       jobs.unshift(job);
       return job;
     },
+    async importJobUrl(id, url) {
+      const j = find(id);
+      Object.assign(j, { source_url: url, posting: `Annonce fictive lue depuis ${url}\n\n` + 'Missions et profil recherchés. '.repeat(40), title: j.title || 'Poste importé', updated_at: new Date().toISOString() });
+      return j;
+    },
     async updateJob(id, patch) {
       const j = find(id);
       const now = new Date().toISOString();

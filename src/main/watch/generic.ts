@@ -164,9 +164,14 @@ export async function fetchGenericListing(url: string, pattern?: string): Promis
 
 /** Main text of a posting page rendered in the hidden window. */
 export async function fetchGenericDetail(url: string): Promise<string> {
+  return (await fetchGenericPage(url)).text;
+}
+
+/** Title, final URL and main text of a page rendered in the hidden window (throws CHALLENGE_MESSAGE on a human check). */
+export async function fetchGenericPage(url: string): Promise<{ title: string; url: string; text: string }> {
   const snap = await snapshot(url, DETAIL_SCRIPT);
   if (looksLikeChallenge(snap, 0) && snap.text.length < 1500) throw new Error(CHALLENGE_MESSAGE);
-  return snap.text;
+  return { title: snap.title, url: snap.url, text: snap.text };
 }
 
 let visible: BrowserWindow | null = null;

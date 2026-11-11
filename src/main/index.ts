@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { Job, ProfileInfo, ProfileSyncResult, Settings, WatchCriteria, WatchFinding, WatchSite } from '@shared/types';
 import { askProfileQuestions, composeProfile, importProfileDocument, saveQuestionnaire } from './profile';
 import { localDay, precisionLine, syncPrecisionSection } from './precisions';
-import { createJobFromFinding, runWatch, startWatchScheduler } from './watch';
+import { createJobFromFinding, importJobFromUrl, runWatch, startWatchScheduler } from './watch';
 import { startMailWatch } from './mail';
 import { startExpress } from './express';
 import { startApplyFeature } from './apply';
@@ -144,6 +144,7 @@ function registerIpc(): void {
     };
     return upsertJob(job);
   });
+  ipcMain.handle('job:import-url', (_e, id: string, url: string) => importJobFromUrl(win, id, url));
   ipcMain.handle('job:update', (_e, id: string, patch: Partial<Job>) => {
     const job = getJob(id);
     const allowed: Array<keyof Job> = ['posting', 'source_url', 'title', 'company', 'notes', 'status', 'reading_selected', 'projects_selected', 'answers', 'chat'];

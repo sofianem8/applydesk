@@ -7,6 +7,7 @@ const api: ApplyDeskApi = {
   testAlert: (s) => ipcRenderer.invoke('alert:test', s),
   createJob: (input) => ipcRenderer.invoke('job:create', input),
   updateJob: (id, patch) => ipcRenderer.invoke('job:update', id, patch),
+  importJobUrl: (id, url) => ipcRenderer.invoke('job:import-url', id, url),
   deleteJob: (id) => ipcRenderer.invoke('job:delete', id),
   evaluate: (id) => ipcRenderer.invoke('job:evaluate', id),
   generate: (id, lang, options) => ipcRenderer.invoke('job:generate', id, lang, options ?? {}),

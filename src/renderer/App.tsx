@@ -176,12 +176,47 @@ export function App() {
     } catch {
       posting = '';
     }
-    const looksLikePosting = posting.trim().split(/\s+/).length > 60;
-    const created = await api.createJob({ posting: looksLikePosting ? posting : '' });
+    const clip = posting.trim();
+    const clipUrl = /^https?:\/\/\S+$/i.test(clip) ? clip : '';
+    if (clipUrl) {
+      const same = findJobByUrl(clipUrl);
+      if (same) {
+        setSelectedId(same.id);
+        setTab('annonce');
+        showToast('Cette annonce est déjà dans la liste : elle est ouverte.');
+        return;
+      }
+    }
+    const looksLikePosting = !clipUrl && clip.split(/\s+/).length > 60;
+    const created = await api.createJob({ posting: looksLikePosting ? posting : '', source_url: clipUrl || undefined });
     await refresh();
     setSelectedId(created.id);
     setTab('annonce');
     if (looksLikePosting) showToast('Annonce créée à partir du presse-papiers.');
+    if (clipUrl) void importUrl(created.id, clipUrl, false);
+  };
+
+  const sameUrl = (a: string, b: string) => {
+    const n = (s: string) => s.trim().replace(/&amp;/g, '&').replace(/#.*$/, '').replace(/^https?:\/\/(www\.)?/i, '').replace(/\/+$/, '').toLowerCase();
+    return !!a.trim() && n(a) === n(b);
+  };
+  const findJobByUrl = (url: string, exceptId?: string) => (state?.jobs ?? []).find((j) => j.id !== exceptId && sameUrl(j.source_url, url));
+
+  const importUrl = async (id: string, url: string, thenEvaluate: boolean): Promise<boolean> => {
+    const same = findJobByUrl(url, id);
+    if (same && !window.confirm(`Ce lien est déjà celui de « ${same.title || same.company || 'une autre annonce'} ». L’importer quand même ici ?`)) return false;
+    showToast('Lecture de l’annonce…');
+    try {
+      const updated = await api.importJobUrl(id, url);
+      patchJob(updated);
+      const words = updated.posting.trim().split(/\s+/).length;
+      showToast(`Annonce lue : ${words} mots. Vérifie le texte${thenEvaluate ? ', l’évaluation démarre.' : ' avant d’évaluer.'}`);
+      if (thenEvaluate) void evaluate(id);
+      return true;
+    } catch (e) {
+      showToast((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '').split('\n')[0], true);
+      return false;
+    }
   };
 
   const evaluate = async (id: string) => {
@@ -373,6 +408,7 @@ export function App() {
                   busy={busy}
                   onSave={async (patch) => patchJob(await api.updateJob(job.id, patch))}
                   onEvaluate={() => void evaluate(job.id)}
+                  onImportUrl={(url, thenEvaluate) => importUrl(job.id, url, thenEvaluate)}
                   onDelete={async () => {
                     if (!window.confirm('Supprimer cette annonce et ses évaluations ? Les fichiers déjà générés restent sur le disque.')) return;
                     await api.deleteJob(job.id);

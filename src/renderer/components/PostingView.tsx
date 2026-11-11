@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { ClipboardPaste, Eye, Link2, Pencil, Sparkles, StickyNote, Trash2 } from 'lucide-react';
+import { ClipboardPaste, Download, Eye, Link2, Loader2, Pencil, Sparkles, StickyNote, Trash2 } from 'lucide-react';
 import type { Job, PlainSummary } from '@shared/types';
 import { Callout, Card } from './ui';
 
@@ -15,12 +15,15 @@ export function PostingView({
   busy,
   onSave,
   onEvaluate,
+  onImportUrl,
   onDelete,
 }: {
   job: Job;
   busy: boolean;
   onSave: (patch: { posting?: string; source_url?: string; notes?: string; title?: string; company?: string }) => void;
   onEvaluate: () => void;
+  /** Reads the posting at this link into the job; resolves false when it failed (the error is already shown). */
+  onImportUrl: (url: string, thenEvaluate: boolean) => Promise<boolean>;
   onDelete: () => void;
 }) {
   const [posting, setPosting] = useState(job.posting);
@@ -29,6 +32,8 @@ export function PostingView({
   const [title, setTitle] = useState(job.title);
   const [company, setCompany] = useState(job.company);
   const [editing, setEditing] = useState(!job.posting);
+  const [importUrl, setImportUrl] = useState(job.posting ? '' : job.source_url);
+  const [importing, setImporting] = useState(false);
 
   useEffect(() => {
     setPosting(job.posting);
@@ -37,6 +42,7 @@ export function PostingView({
     setTitle(job.title);
     setCompany(job.company);
     setEditing(!job.posting);
+    setImportUrl(job.posting ? '' : job.source_url);
   }, [job.id, job.posting, job.source_url, job.notes, job.title, job.company]);
 
   const dirty = posting !== job.posting || url !== job.source_url || notes !== job.notes || title !== job.title || company !== job.company;
@@ -46,6 +52,22 @@ export function PostingView({
   const words = posting.trim() ? posting.trim().split(/\s+/).length : 0;
   const hasEval = job.evaluations.length > 0;
   const summary: PlainSummary | undefined = job.evaluations[0]?.evaluation.meta.plain_summary;
+
+  const validUrl = /^https?:\/\/\S+\.\S+/i.test(importUrl.trim());
+  const runImport = async (thenEvaluate: boolean) => {
+    if (!validUrl || importing) return;
+    if (posting.trim() && posting !== job.posting && !window.confirm('Remplacer le texte en cours de saisie par celui de la page ?')) return;
+    setImporting(true);
+    try {
+      const ok = await onImportUrl(importUrl.trim(), thenEvaluate);
+      if (ok) {
+        setImportUrl('');
+        setEditing(false);
+      }
+    } finally {
+      setImporting(false);
+    }
+  };
 
   const pasteFromClipboard = async () => {
     try {
@@ -90,6 +112,31 @@ export function PostingView({
           </span>
         }
       >
+        <div className="field" style={{ marginBottom: 12 }}>
+          <label>
+            <Link2 size={12} style={{ verticalAlign: -2 }} /> {posting.trim() ? 'Remplacer par l’annonce d’un lien' : 'Lien de l’annonce (au lieu de coller le texte)'}
+          </label>
+          <div className="row" style={{ gap: 8 }}>
+            <input
+              style={{ flex: 1 }}
+              value={importUrl}
+              onChange={(e) => setImportUrl(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void runImport(false);
+              }}
+              placeholder="https://jobs.exemple.com/job/…"
+              disabled={importing}
+              spellCheck={false}
+            />
+            <button className="btn" disabled={!validUrl || importing || busy} onClick={() => void runImport(false)}>
+              {importing ? <Loader2 size={14} className="spin" /> : <Download size={14} />} Lire l’annonce
+            </button>
+            <button className="btn primary" disabled={!validUrl || importing || busy} onClick={() => void runImport(true)}>
+              <Sparkles size={14} /> Lire et évaluer
+            </button>
+          </div>
+          <span className="help">{importing ? 'Lecture de la page en cours (jusqu’à 15 s)…' : 'ApplyDesk ouvre la page, en récupère le texte puis le met ci-dessous. Vérifie-le avant d’évaluer.'}</span>
+        </div>
         {editing ? (
           <textarea
             className="posting"
