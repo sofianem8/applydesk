@@ -21,6 +21,7 @@ const AUTO_MAX_AGE_DAYS = 30;
 const OLD_POSTING_SUFFIX = ' (ancienne offre : évaluer à la main)';
 const FIRST_PASS_REASON = 'première indexation';
 const KNOWN_MAX_AGE_DAYS = 120;
+const EXCLUDED_PREFIX = 'exclu par mot-clé : ';
 const DETAILS_MAX_PER_RUN = 12;
 const NOTIFY_LIST_MAX = 3;
 /** Job statuses after which deadline reminders stop (the user applied or gave up). */
@@ -184,7 +185,7 @@ async function checkSite(site: WatchSite, summary: WatchRunSummary, toTriage: Ar
         ...(it.contract ? { contract: it.contract } : {}),
         ...(reference ? { reference } : {}),
         decision: dup || excluded ? 'no_match' : 'unknown',
-        decision_reason: dup ? `doublon de « ${dup.title} »` : excluded ? `exclu par mot-clé : ${excluded}` : '',
+        decision_reason: dup ? `doublon de « ${dup.title} »` : excluded ? `${EXCLUDED_PREFIX}${excluded}` : '',
         duplicate_of: dup ? dup.id : null,
         status: dup || excluded ? 'ignored' : 'new',
         job_id: null,
@@ -367,6 +368,10 @@ async function enrichMatches(runDir: string): Promise<void> {
       const d = res.details.get(f.id);
       if (!d) return f;
       // an event site keeps its findings as events; a page read as an event leaves the evaluation queue
+      if (!d.is_posting) {
+        // the page is no posting (institutional page, news, listing): out of the matches, never evaluated
+        return { ...f, details_at: now, decision: 'no_match' as const, status: f.job_id ? f.status : ('ignored' as const), decision_reason: `pas une offre : ${d.summary || 'page sans poste ni procédure de sélection'}`, summary: d.summary || f.summary };
+      }
       const kind = sites.get(f.site_id)?.events ? 'evenement' : d.kind || f.kind;
       const eventDate = d.event_date || f.event_date || null;
       return {
@@ -531,6 +536,11 @@ async function processQueued(summary: WatchRunSummary): Promise<void> {
       summary.evaluated++;
       const label = `${run?.evaluation.meta.title || q.title} — ${run?.evaluation.meta.company || evaluated.company}`;
       addLog(`Évaluée : ${label} (score ${score ?? '?'})`);
+      if (run?.evaluation.meta.is_job_posting === false) {
+        patchFinding(q.id, { decision: 'no_match', decision_reason: `pas une offre (selon l’évaluation) : ${run.evaluation.meta.summary.slice(0, 200)}` });
+        addLog(`Pas une offre d'emploi selon l'évaluation, aucun dossier généré : ${label}`);
+        continue;
+      }
       if (score == null || score < criteria.min_score) continue;
       if (!getWatch().criteria.auto_generate) {
         notify(`Offre au-dessus du seuil : ${label} (score ${score})`);
@@ -587,6 +597,15 @@ export async function runWatch(win: BrowserWindow | null, siteId?: string): Prom
         w.findings = w.findings.map((f) => (legacyIds.has(f.id) ? { ...f, backlog: true, status: 'new', decision_reason: '' } : f));
       });
       addLog(`${legacyIds.size} offre(s) de la première indexation jamais triée(s) : tri par compatibilité avec le profil (sans évaluation automatique).`);
+    }
+    // findings excluded by a keyword that no longer matches the title (rule now in whole words, or criteria changed) go back to the triage
+    const criteria = getWatch().criteria;
+    const unexcluded = new Set(getWatch().findings.filter((f) => f.status === 'ignored' && !f.job_id && !f.duplicate_of && f.decision_reason.startsWith(EXCLUDED_PREFIX) && !excludedBy(criteria, f.title)).map((f) => f.id));
+    if (unexcluded.size) {
+      mutate((w) => {
+        w.findings = w.findings.map((f) => (unexcluded.has(f.id) ? { ...f, decision: 'unknown', status: 'new', decision_reason: '' } : f));
+      });
+      addLog(`${unexcluded.size} offre(s) écartée(s) par un mot-clé qui ne figure plus dans le titre (mots entiers) : remise(s) au tri.`);
     }
     const pending = getWatch().findings.filter((f) => f.decision === 'unknown' && f.status === 'new' && !f.job_id && !toTriage.some((t) => t.finding.id === f.id));
     for (const f of pending) {

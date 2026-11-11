@@ -82,9 +82,17 @@ function containsTerm(haystack: string, term: string): boolean {
   return h.includes(t);
 }
 
-/** The exclude term found in the title, or null. Applied before triage (saves a Claude call per obvious miss). */
+/** Whole-word match (a plural « s » allowed): an excluded « Director » must not rule out « Directorate », nor « Stage » « Stagecoach ». */
+function containsWord(haystack: string, term: string): boolean {
+  const t = norm(term).trim();
+  if (!t) return false;
+  const escaped = t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '[\\s-]+');
+  return new RegExp(`(^|[^a-z0-9])${escaped}(e?s)?([^a-z0-9]|$)`).test(norm(haystack));
+}
+
+/** The exclude term found in the title (whole words), or null. Applied before triage (saves a Claude call per obvious miss). */
 export function excludedBy(criteria: WatchCriteria, title: string): string | null {
-  for (const term of criteria.keywords_exclude) if (containsTerm(title, term)) return term;
+  for (const term of criteria.keywords_exclude) if (containsWord(title, term)) return term;
   return null;
 }
 

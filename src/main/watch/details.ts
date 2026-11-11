@@ -22,6 +22,7 @@ export interface DetailsInput {
 
 export interface FindingDetails {
   id: string;
+  is_posting: boolean;     // false: no posting, competition or event (institutional page, news, listing, removed posting)
   kind: FindingKind | '';
   deadline: string;        // ISO or '' (event: registration deadline)
   event_date: string;      // event: ISO date of the event, else ''
@@ -47,7 +48,7 @@ function template(): string {
 
 /** What the page text alone gives (no Claude): deadline and reference. */
 export function regexDetails(i: DetailsInput): FindingDetails {
-  return { id: i.id, kind: '', deadline: extractDeadline(i.text) ?? '', event_date: '', event_format: '', grade: '', contract: '', organisation: '', reference: extractReference(i.text), summary: '', conditions: '' };
+  return { id: i.id, is_posting: true, kind: '', deadline: extractDeadline(i.text) ?? '', event_date: '', event_format: '', grade: '', contract: '', organisation: '', reference: extractReference(i.text), summary: '', conditions: '' };
 }
 
 export function postingsBlock(items: DetailsInput[]): string {
@@ -61,6 +62,7 @@ function clean(d: Partial<FindingDetails>, fallback: FindingDetails, event = fal
   const deadline = /^\d{4}-\d{2}-\d{2}$/.test(s(d.deadline)) ? s(d.deadline) : isEvent ? '' : fallback.deadline;
   return {
     id: fallback.id,
+    is_posting: d.is_posting !== false,
     kind: parseKind(d.kind),
     deadline,
     event_date: isoDate(d.event_date),

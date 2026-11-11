@@ -26,6 +26,7 @@ export type ReqStatus = 'covered' | 'partial' | 'missing';
 export type ReqKind = 'must' | 'nice';
 
 export interface EvaluationMeta {
+  is_job_posting?: boolean;          // false: the text is no job posting (institutional page, news…): never turned into a dossier automatically
   title: string;
   company: string;
   company_type: string;

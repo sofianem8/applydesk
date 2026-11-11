@@ -11,9 +11,10 @@ export const EVALUATION_SCHEMA = {
     meta: {
       type: 'object',
       additionalProperties: false,
-      required: ['title', 'company', 'company_type', 'sector', 'location', 'country', 'contract', 'seniority',
+      required: ['is_job_posting', 'title', 'company', 'company_type', 'sector', 'location', 'country', 'contract', 'seniority',
         'posting_language', 'languages_required', 'remote', 'salary_stated', 'deadline', 'summary', 'plain_summary', 'brand_color_hex', 'brand_color_note'],
       properties: {
+        is_job_posting: { type: 'boolean' },
         title: str, company: str, company_type: str, sector: str, location: str, country: str, contract: str,
         seniority: str,
         posting_language: { type: 'string', enum: ['fr', 'en', 'other'] },
@@ -400,9 +401,10 @@ export const WATCH_DETAILS_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['id', 'kind', 'deadline', 'event_date', 'event_format', 'grade', 'contract', 'organisation', 'reference', 'summary', 'conditions'],
+        required: ['id', 'is_posting', 'kind', 'deadline', 'event_date', 'event_format', 'grade', 'contract', 'organisation', 'reference', 'summary', 'conditions'],
         properties: {
           id: str,
+          is_posting: { type: 'boolean' }, // false: the page is no posting, competition or event (institutional page, news, listing, removed posting)
           kind: { type: 'string', enum: ['offre', 'concours', 'evenement'] },
           deadline: str,      // YYYY-MM-DD or '' (event: registration deadline)
           event_date: str,    // event: YYYY-MM-DD of the event, else ''
