@@ -12,6 +12,7 @@ import { checkEnv, resetShellEnv } from './env';
 import { cancelJob, evaluateJob, generateDocuments, prepareInterview } from './pipelines';
 import { getJob, getSettings, getWatch, loadState, newId, removeJob, setSettings, setWatch, upsertJob } from './store';
 import { writeTrackingNote } from './vault';
+import { sendTestAlert } from './alert';
 
 let win: BrowserWindow | null = null;
 
@@ -115,6 +116,7 @@ function buildMenu(): void {
 
 function registerIpc(): void {
   ipcMain.handle('state:get', () => loadState());
+  ipcMain.handle('alert:test', (_e, s: Settings) => sendTestAlert(s));
   ipcMain.handle('settings:save', (_e, s: Settings) => {
     resetShellEnv();
     return setSettings(s);

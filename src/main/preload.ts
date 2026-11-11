@@ -4,6 +4,7 @@ import type { ApplyDeskApi, ApplySession, ExpressState, MailState, ProgressEvent
 const api: ApplyDeskApi = {
   getState: () => ipcRenderer.invoke('state:get'),
   saveSettings: (s) => ipcRenderer.invoke('settings:save', s),
+  testAlert: (s) => ipcRenderer.invoke('alert:test', s),
   createJob: (input) => ipcRenderer.invoke('job:create', input),
   updateJob: (id, patch) => ipcRenderer.invoke('job:update', id, patch),
   deleteJob: (id) => ipcRenderer.invoke('job:delete', id),

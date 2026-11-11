@@ -399,6 +399,14 @@ export interface Settings {
   use_projects: boolean;     // look for relevant projects in the vault during evaluation
   project_folders: string;   // comma-separated vault folders to scan for projects
   profile_sources: ProfileSource[];   // imported documents and questionnaires (the Obsidian sheet is settings.profile_path)
+  /** Phone / watch alert when an evaluation recommends applying (macOS notifications never reach the phone). */
+  alert_enabled: boolean;
+  alert_min_score: number;           // overall score (0-100) at or above which the alert goes out
+  alert_conditional: boolean;        // also alert on « postuler sous conditions »
+  alert_channel: 'mail' | 'ntfy';    // mail = Mail app to the address below; ntfy = push through the ntfy app
+  alert_mail_to: string;
+  alert_ntfy_server: string;         // '' = https://ntfy.sh
+  alert_ntfy_topic: string;
 }
 
 /** Job-board watch: sites, what the user is looking for, what was found. */
@@ -707,6 +715,7 @@ export interface ApplySession {
 export interface ApplyDeskApi {
   getState(): Promise<AppState>;
   saveSettings(s: Settings): Promise<Settings>;
+  testAlert(s: Settings): Promise<void>;
   createJob(input: { posting: string; source_url?: string; title?: string; company?: string }): Promise<Job>;
   updateJob(id: string, patch: Partial<Pick<Job, 'posting' | 'source_url' | 'title' | 'company' | 'notes' | 'status' | 'reading_selected' | 'projects_selected' | 'answers'>>): Promise<Job>;
   syncProfile(jobId: string): Promise<ProfileSyncResult>;   // writes the job's precisions flagged « Dans la fiche » into the Obsidian sheet

@@ -30,6 +30,13 @@ export const DEFAULT_SETTINGS: Settings = {
   use_projects: true,
   project_folders: 'Projets',
   profile_sources: [],
+  alert_enabled: false,
+  alert_min_score: 65,
+  alert_conditional: false,
+  alert_channel: 'mail',
+  alert_mail_to: '',
+  alert_ntfy_server: '',
+  alert_ntfy_topic: '',
 };
 
 export const DEFAULT_WATCH: WatchState = {

@@ -41,6 +41,7 @@ export function SettingsModal({ settings, onSave, onClose }: { settings: Setting
   const [env, setEnv] = useState<EnvCheck | null>(null);
   const [checking, setChecking] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [alertTest, setAlertTest] = useState<{ busy: boolean; msg: string; ok: boolean } | null>(null);
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setS((p) => ({ ...p, [k]: v }));
 
   const check = async () => {
@@ -200,6 +201,73 @@ export function SettingsModal({ settings, onSave, onClose }: { settings: Setting
           Écrire les évaluations et le suivi dans le coffre Obsidian <span className="help">(« Évaluation du poste.md » et « 🎯 Suivi des Candidatures.md »)</span>
         </span>
       </label>
+
+      <h3 style={{ margin: '18px 0 10px' }}>Alerte sur le téléphone et la montre</h3>
+      <label className="switch field" style={{ flexDirection: 'row' }}>
+        <input type="checkbox" checked={!!s.alert_enabled} onChange={(e) => set('alert_enabled', e.target.checked)} />
+        <span>
+          Prévenir quand une évaluation conseille de postuler <span className="help">(les notifications du Mac n’arrivent pas sur l’iPhone ni sur l’Apple Watch : l’alerte passe par l’iPhone)</span>
+        </span>
+      </label>
+      {s.alert_enabled && (
+        <>
+          <div className="grid-2">
+            <div className="field">
+              <label>Score minimal (%)</label>
+              <input type="number" min={0} max={100} value={s.alert_min_score} onChange={(e) => set('alert_min_score', Number(e.target.value))} />
+            </div>
+            <div className="field">
+              <label>Canal</label>
+              <select value={s.alert_channel} onChange={(e) => set('alert_channel', e.target.value as Settings['alert_channel'])}>
+                <option value="mail">E-mail à moi-même (app Mail)</option>
+                <option value="ntfy">ntfy (notification push)</option>
+              </select>
+            </div>
+          </div>
+          <label className="switch field" style={{ flexDirection: 'row' }}>
+            <input type="checkbox" checked={!!s.alert_conditional} onChange={(e) => set('alert_conditional', e.target.checked)} />
+            <span>Aussi pour « Postuler sous conditions »</span>
+          </label>
+          {s.alert_channel === 'mail' ? (
+            <div className="field">
+              <label>Adresse (compte configuré dans Mail)</label>
+              <input value={s.alert_mail_to} onChange={(e) => set('alert_mail_to', e.target.value)} placeholder="moi@exemple.fr" spellCheck={false} />
+              <span className="help">Envoyé de cette adresse à elle-même. Active les notifications de cette boîte dans Mail (ou Outlook) sur l’iPhone : la montre les reprend.</span>
+            </div>
+          ) : (
+            <div className="grid-2">
+              <div className="field">
+                <label>Sujet ntfy</label>
+                <input value={s.alert_ntfy_topic} onChange={(e) => set('alert_ntfy_topic', e.target.value)} placeholder="applydesk-xxxxxxxx" spellCheck={false} />
+                <span className="help">Nom difficile à deviner (quiconque le connaît lit les alertes). Installe ntfy sur l’iPhone et abonne-toi à ce sujet.</span>
+              </div>
+              <div className="field">
+                <label>Serveur (facultatif)</label>
+                <input value={s.alert_ntfy_server} onChange={(e) => set('alert_ntfy_server', e.target.value)} placeholder="https://ntfy.sh" spellCheck={false} />
+              </div>
+            </div>
+          )}
+          <div className="row" style={{ marginBottom: 8 }}>
+            <button
+              className="btn sm"
+              disabled={alertTest?.busy}
+              onClick={async () => {
+                setAlertTest({ busy: true, msg: 'Envoi…', ok: true });
+                try {
+                  await api.testAlert(s);
+                  setAlertTest({ busy: false, msg: 'Alerte de test envoyée : regarde ton téléphone.', ok: true });
+                } catch (e) {
+                  setAlertTest({ busy: false, msg: String((e as Error).message).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), ok: false });
+                }
+              }}
+            >
+              Envoyer une alerte de test
+            </button>
+            {alertTest && <span className={alertTest.ok ? 'muted small' : 'small'} style={alertTest.ok ? undefined : { color: 'var(--danger, #c0392b)' }}>{alertTest.msg}</span>}
+          </div>
+          <span className="help">Une seule alerte par offre, après l’évaluation (manuelle ou par la veille).</span>
+        </>
+      )}
 
       <h3 style={{ margin: '18px 0 10px' }}>Poste actuel (pour la comparaison)</h3>
       <div className="grid-2">

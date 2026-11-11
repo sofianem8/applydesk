@@ -7,6 +7,7 @@ import { EVALUATION_SCHEMA, GENERATION_SCHEMA, INTERVIEW_SCHEMA } from '@shared/
 import { ClaudeError, runClaude } from './claude';
 import { resolveClaude } from './env';
 import { getJob, getSettings, loadState, newId, runsDir, upsertJob } from './store';
+import { maybeAlert } from './alert';
 import { applicationFolderName, computeDerived, writeEvaluationNote, writeInterviewNote, writeTrackingNote } from './vault';
 import { libraryForPrompt, readLibrary } from './library';
 import { composeProfile } from './profile';
@@ -179,6 +180,7 @@ export async function evaluateJob(win: BrowserWindow | null, id: string): Promis
     } catch {
       /* non-blocking */
     }
+    void maybeAlert(settings, fresh, (line) => emit(win, { type: 'log', jobId: id, task: 'evaluate', line }));
     emit(win, { type: 'done', jobId: id, task: 'evaluate' });
     return fresh;
   } catch (e) {
