@@ -38,9 +38,9 @@ Date du jour : {{TODAY}}. Session non interactive (`claude -p`, liste blanche d'
 
 ## 3. Contenu
 
-1. **Analyse** : partir de `evaluation.requirements` (statuts covered / partial / missing), `evaluation.keywords`, `pitch.differentiators`, `pitch.gaps_to_state` et `pitch.target_level`. Si `evaluation` est `null`, faire l'analyse du skill (must-have, nice-to-have, mots-clés) à partir de `posting`. Choisir 3 à 5 preuves fortes pour ce poste.
+1. **Analyse** : partir de `evaluation.requirements` (statuts covered / partial / missing), `evaluation.keywords`, `pitch.differentiators`, `pitch.gaps_to_state` et `pitch.target_level`. Si `evaluation` est `null`, faire l'analyse du skill (must-have, nice-to-have, mots-clés) à partir de `posting`. Choisir 3 à 5 preuves fortes pour ce poste. La lettre reste positive et donne envie de recruter : **jamais de paragraphe qui liste les manques** (`gaps_to_state` ne sert qu'à ne rien revendiquer de faux) ; au plus une courte proposition de progression en cours, insérée dans un paragraphe sur les atouts.
 2. **Mots-clés** : reprendre les termes exacts de l'annonce dans le résumé, les compétences et les puces, **uniquement** pour ce que la fiche étaye (`in_profile: true`). Un mot-clé non étayé n'apparaît ni dans le CV ni dans la lettre, sauf dans la lettre pour nommer l'écart.
-3. **Différenciation sans mentir** : vendre les forces réelles pertinentes (celles que la fiche documente) ; nommer les écarts franchement dans la lettre puis les apparier avec ce qu'il apporte. Dire à quel niveau il candidate si l'offre en couvre plusieurs.
+3. **Différenciation sans mentir** : vendre les forces réelles pertinentes (celles que la fiche documente) ; ne pas détailler les écarts : au plus une courte proposition de progression, dans un paragraphe positif. Dire à quel niveau il candidate si l'offre en couvre plusieurs.
 4. **Rappels véracité** (en plus du skill) : ne rien affirmer qui ne figure pas dans la fiche ; reprendre les formulations de sa section « Véracité » telles quelles.
 5. **Lettre** : 5 à 7 paragraphes courts, 350 à 450 mots, datée du jour, destinataire et objet tirés de l'annonce, pas d'adresse postale inconnue.
 6. **Mail d'accompagnement** (seulement si demandé) : le message qui accompagne l'envoi du CV et de la lettre par e-mail ou dans le champ « message » d'un portail, dans la langue demandée. `subject` : objet court (« Candidature — <poste> (réf.) » / « Application — <title> »). `body` : 90 à 150 mots, 3 paragraphes au plus : une phrase sur le poste visé et le niveau, deux ou trois preuves concrètes reprises du CV (pas de copie de la lettre), une phrase sur les pièces jointes et la disponibilité pour un échange ; salutation et formule de politesse incluses, signature (nom, téléphone et LinkedIn tels qu'indiqués dans la fiche) ; aucun mot de remplissage banni, rien qui ne soit dans la fiche. Écrire aussi le message dans `<vault>/<folder>/Mail d'accompagnement.md` (objet en titre, corps en dessous) et le copier dans `<session>/<folder>/`.
@@ -60,7 +60,7 @@ Date du jour : {{TODAY}}. Session non interactive (`claude -p`, liste blanche d'
 - `pages` : `cv` et `letter` en entiers (ou `null` si aucun PDF n'a pu être produit).
 - `keyword_coverage` : une ligne par mot-clé de `evaluation.keywords`, ou, si `evaluation` est `null`, par mot-clé issu de l'analyse de l'étape 3.1 (15 à 35 termes exacts de l'annonce, `true_for_profile` selon la fiche) : `keyword`, `in_cv`, `in_letter`, `true_for_profile`.
 - `to_verify` : chaque détail inféré que l'utilisateur doit confirmer avant envoi (titre de poste choisi, destinataire, niveau visé, date de disponibilité, chiffres repris, réponses supposées aux `questions_for_user`…).
-- `gaps_stated` : les écarts nommés dans la lettre, tels qu'ils y figurent.
+- `gaps_stated` : les écarts nommés dans la lettre, tels qu'ils y figurent. Le plus souvent vide.
 - `notes` : choix éditoriaux notables, avertissements du moteur, écarts par rapport aux instructions de l'utilisateur et pourquoi (trois phrases au plus).
 
 Renvoyer cet objet, et rien d'autre.
