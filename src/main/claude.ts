@@ -26,6 +26,21 @@ export interface ClaudeRunResult<T> {
   raw_result: string;
 }
 
+/** Processus claude encore vivants, pour ne laisser aucun orphelin quand l'application quitte. */
+const liveChildren = new Set<ChildProcess>();
+
+/** Arrête tous les processus claude en cours (appelé à la fermeture de l'application). */
+export function killAllClaude(): void {
+  for (const child of liveChildren) {
+    try {
+      child.kill('SIGTERM');
+    } catch {
+      /* déjà terminé */
+    }
+  }
+  liveChildren.clear();
+}
+
 export class ClaudeError extends Error {
   constructor(message: string, public readonly details?: string) {
     super(message);
@@ -111,6 +126,7 @@ export function runClaude<T>(opts: ClaudeRunOptions): Promise<ClaudeRunResult<T>
   return new Promise((resolve, reject) => {
     const started = Date.now();
     const child = spawn(opts.claudePath, args, { cwd: opts.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+    liveChildren.add(child);
     opts.register?.(child);
     let buffer = '';
     let stderr = '';
@@ -175,9 +191,11 @@ export function runClaude<T>(opts: ClaudeRunOptions): Promise<ClaudeRunResult<T>
       stderr += chunk;
     });
     child.on('error', (err) => {
+      liveChildren.delete(child);
       if (!finished) reject(new ClaudeError(`Impossible de lancer claude : ${err.message}`));
     });
     child.on('close', (code, signal) => {
+      liveChildren.delete(child);
       if (finished) return;
       if (buffer.trim()) {
         try {
@@ -187,7 +205,8 @@ export function runClaude<T>(opts: ClaudeRunOptions): Promise<ClaudeRunResult<T>
           /* fallthrough */
         }
       }
-      if (signal === 'SIGTERM' || signal === 'SIGKILL') reject(new ClaudeError('Annulé.'));
+      // Le CLI peut intercepter SIGTERM et sortir avec un code : child.killed indique que l'arrêt a été demandé ici.
+      if (child.killed || signal === 'SIGTERM' || signal === 'SIGKILL') reject(new ClaudeError('Annulé.'));
       else reject(new ClaudeError(`claude s’est arrêté (code ${code}) sans résultat.`, stderr.slice(-3000) || lastAssistantText.slice(-1500)));
     });
 

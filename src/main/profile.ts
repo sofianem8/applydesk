@@ -65,7 +65,7 @@ function frDateTime(d: Date): string {
   return `${frDate(d.toISOString())} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-/** File-system friendly slug for a converted document ("CV Prénom Nom (final).docx" → "cv-sofiane-2026-final"). */
+/** File-system friendly slug for a converted document ("CV Prénom Nom (final).docx" → "cv-prenom-nom-final"). */
 export function slugify(name: string): string {
   const s = name
     .normalize('NFD')

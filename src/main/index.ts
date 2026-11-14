@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
+import { JOB_STATUS_LABELS } from '@shared/types';
 import type { Job, ProfileInfo, ProfileSyncResult, Settings, WatchCriteria, WatchFinding, WatchSite } from '@shared/types';
 import { askProfileQuestions, composeProfile, importProfileDocument, saveQuestionnaire } from './profile';
 import { localDay, precisionLine, syncPrecisionSection } from './precisions';
@@ -9,6 +10,7 @@ import { startMailWatch } from './mail';
 import { startExpress } from './express';
 import { startApplyFeature } from './apply';
 import { checkEnv, resetShellEnv } from './env';
+import { killAllClaude } from './claude';
 import { askJob, cancelAsk, cancelJob, evaluateJob, generateDocuments, prepareInterview } from './pipelines';
 import { getJob, getSettings, getWatch, loadState, newId, onJobClosed, removeJob, setSettings, setWatch, upsertJob } from './store';
 import { trashJobFolders } from './dossier';
@@ -16,6 +18,36 @@ import { writeTrackingNote } from './vault';
 import { sendTestAlert } from './alert';
 
 let win: BrowserWindow | null = null;
+
+/** Seuls les liens web et mailto partent vers le système : un lien file:, smb: ou d'un schéma d'application venu d'une page ou d'une réponse du modèle n'est jamais ouvert. */
+function openExternalSafe(url: string): void {
+  if (typeof url === 'string' && /^(https?|mailto):/i.test(url)) void shell.openExternal(url).catch(() => undefined);
+}
+
+/** Fichiers que shell.openPath exécuterait au lieu de les afficher : jamais ouverts sur demande de l'interface (les chemins viennent en partie du modèle). */
+const EXECUTABLE_EXT = /\.(app|command|tool|terminal|workflow|action|pkg|mpkg|dmg|jar|inetloc|fileloc|exe|bat|cmd)\/*$/i;
+
+/** Écriture atomique (fichier temporaire puis renommage) : un arrêt en plein milieu ne laisse jamais une fiche tronquée. */
+function writeFileAtomic(file: string, content: string): void {
+  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.applydesk-tmp`);
+  let mode: number | undefined;
+  try {
+    mode = fs.statSync(file).mode;
+  } catch {
+    /* nouveau fichier */
+  }
+  try {
+    fs.writeFileSync(tmp, content, { encoding: 'utf8', mode });
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    try {
+      fs.unlinkSync(tmp);
+    } catch {
+      /* rien à nettoyer */
+    }
+    throw e;
+  }
+}
 
 function createWindow(): void {
   win = new BrowserWindow({
@@ -54,11 +86,27 @@ function createWindow(): void {
     });
   }
   const devUrl = process.env.APPLYDESK_DEV_URL;
-  if (devUrl) void win.loadURL(devUrl);
-  else void win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+  if (devUrl) void win.loadURL(devUrl).catch((e) => console.error('Chargement de l’interface impossible :', e));
+  else void win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html')).catch((e) => console.error('Chargement de l’interface impossible :', e));
   win.webContents.setWindowOpenHandler(({ url }) => {
-    void shell.openExternal(url);
+    openExternalSafe(url);
     return { action: 'deny' };
+  });
+  // La fenêtre principale expose l'API du preload : elle ne doit jamais naviguer vers une page externe
+  // (un lien sans target dans du Markdown rendu suffirait). Les liens web partent dans le navigateur.
+  const wc = win.webContents;
+  wc.on('will-navigate', (e, url) => {
+    let sameApp = false;
+    try {
+      const target = new URL(url);
+      if (devUrl) sameApp = target.origin === new URL(devUrl).origin;
+      else sameApp = target.protocol === 'file:' && target.pathname === new URL(wc.getURL()).pathname;
+    } catch {
+      sameApp = false;
+    }
+    if (sameApp) return;
+    e.preventDefault();
+    openExternalSafe(url);
   });
   win.on('closed', () => {
     win = null;
@@ -147,6 +195,8 @@ function registerIpc(): void {
   ipcMain.handle('job:import-url', (_e, id: string, url: string) => importJobFromUrl(win, id, url));
   ipcMain.handle('job:update', (_e, id: string, patch: Partial<Job>) => {
     const job = getJob(id);
+    if (!patch || typeof patch !== 'object') throw new Error('Modification invalide.');
+    if ('status' in patch && !Object.prototype.hasOwnProperty.call(JOB_STATUS_LABELS, String(patch.status))) throw new Error(`Statut inconnu : ${String(patch.status)}`);
     const allowed: Array<keyof Job> = ['posting', 'source_url', 'title', 'company', 'notes', 'status', 'reading_selected', 'projects_selected', 'answers', 'chat'];
     for (const k of allowed) if (k in patch) (job as unknown as Record<string, unknown>)[k] = (patch as Record<string, unknown>)[k];
     const saved = upsertJob(job);
@@ -201,12 +251,12 @@ function registerIpc(): void {
       if (!a.to_profile || !a.answer.trim()) continue;
       desired.set(
         a.id,
-        precisionLine({ jobId, answerId: a.id, date: localDay(a.updated_at), label, question: a.question.trim() || 'Précision libre', answer: a.answer }),
+        precisionLine({ jobId, answerId: a.id, date: localDay(a.updated_at || a.created_at || new Date().toISOString()), label, question: a.question.trim() || 'Précision libre', answer: a.answer }),
       );
     }
     const before = fs.readFileSync(s.profile_path, 'utf8');
     const r = syncPrecisionSection(before, jobId, desired);
-    if (r.text !== before) fs.writeFileSync(s.profile_path, r.text, 'utf8');
+    if (r.text !== before) writeFileAtomic(s.profile_path, r.text);
     const st = fs.statSync(s.profile_path);
     return {
       profile: { path: s.profile_path, exists: true, mtime: st.mtime.toISOString(), size: st.size, content: '' },
@@ -268,15 +318,23 @@ function registerIpc(): void {
   });
   ipcMain.handle('watch:create-job', (_e, findingId: string) => createJobFromFinding(win, findingId));
   ipcMain.handle('shell:open', async (_e, p: string) => {
+    if (typeof p !== 'string' || !path.isAbsolute(p)) throw new Error('Chemin invalide.');
+    if (EXECUTABLE_EXT.test(p)) throw new Error(`Ouverture refusée : ${path.basename(p)} est un fichier exécutable. Affiche-le dans le Finder pour l’ouvrir toi-même.`);
     const err = await shell.openPath(p);
     if (err) throw new Error(err);
   });
-  ipcMain.handle('shell:reveal', (_e, p: string) => shell.showItemInFolder(p));
+  ipcMain.handle('shell:reveal', (_e, p: string) => {
+    if (typeof p !== 'string' || !path.isAbsolute(p)) throw new Error('Chemin invalide.');
+    shell.showItemInFolder(p);
+  });
   ipcMain.handle('shell:obsidian', async (_e, p: string) => {
+    if (typeof p !== 'string' || !path.isAbsolute(p)) throw new Error('Chemin invalide.');
     const s = getSettings();
     const rel = path.relative(s.vault_path, p);
-    if (rel.startsWith('..')) {
-      await shell.openPath(p);
+    if (!s.vault_path || rel.startsWith('..') || path.isAbsolute(rel)) {
+      if (EXECUTABLE_EXT.test(p)) throw new Error(`Ouverture refusée : ${path.basename(p)} est un fichier exécutable.`);
+      const err = await shell.openPath(p);
+      if (err) throw new Error(err);
       return;
     }
     const vaultName = path.basename(s.vault_path);
@@ -321,21 +379,41 @@ function migrateLegacyData(): void {
 app.setName('ApplyDesk');
 // Developer hook: APPLYDESK_USER_DATA=/tmp/dir runs the app on a separate data folder (tests without touching the real store).
 if (process.env.APPLYDESK_USER_DATA) app.setPath('userData', process.env.APPLYDESK_USER_DATA);
-migrateLegacyData();
-app.whenReady().then(() => {
-  nativeTheme.themeSource = 'system';
-  buildMenu();
-  registerIpc();
-  createWindow();
-  startWatchScheduler(() => win);
-  startMailWatch(() => win);
-  startExpress(() => win);
-  startApplyFeature(() => win);
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
-  });
-});
+// Une seule instance par dossier de données : deux processus qui écrivent le même store.json s'écrasent l'un l'autre.
+// (La capture d'écran de développement reste possible pendant que l'application tourne.)
+const singleInstance = !!process.env.APPLYDESK_CAPTURE || app.requestSingleInstanceLock();
+if (!singleInstance) app.quit();
+else startApp();
 
-app.on('window-all-closed', () => {
-  app.quit();
-});
+function startApp(): void {
+  migrateLegacyData();
+  app.on('second-instance', () => {
+    if (!app.isReady()) return;
+    if (!win) createWindow();
+    else {
+      if (win.isMinimized()) win.restore();
+      win.show();
+      win.focus();
+    }
+  });
+  // Aucun processus claude ne doit survivre à l'application (évaluation, génération, veille… en cours).
+  app.on('before-quit', () => killAllClaude());
+  void app.whenReady().then(() => {
+    nativeTheme.themeSource = 'system';
+    buildMenu();
+    registerIpc();
+    createWindow();
+    startWatchScheduler(() => win);
+    startMailWatch(() => win);
+    startExpress(() => win);
+    startApplyFeature(() => win);
+    app.on('activate', () => {
+      // la fenêtre de candidature ou de veille peut rester ouverte seule : c'est la fenêtre principale qui compte
+      if (!win) createWindow();
+    });
+  });
+
+  app.on('window-all-closed', () => {
+    app.quit();
+  });
+}

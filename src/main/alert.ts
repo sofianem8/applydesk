@@ -16,9 +16,9 @@ function message(job: Job, run: EvaluationRun): { title: string; body: string; u
   const ev = run.evaluation;
   const title = `${run.derived.overall} % · ${job.title || ev.meta.title}${job.company ? ` · ${job.company}` : ''}`;
   const RECO: Record<string, string> = { postuler: 'Postuler', postuler_sous_conditions: 'Postuler sous conditions' };
-  const reco = RECO[ev.pitch.recommendation] ?? 'Avis : ne pas postuler';
+  const reco = RECO[ev.pitch?.recommendation ?? ''] ?? 'Avis : ne pas postuler';
   const lines = [
-    `${reco} — ${ev.pitch.recommendation_reason}`,
+    `${reco} — ${ev.pitch?.recommendation_reason ?? ''}`,
     ev.score.verdict_line,
     `Chance d’entretien ~${Math.round(ev.score.interview_chance)} %`,
   ];
@@ -50,13 +50,17 @@ export async function maybeAlert(s: Settings, job: Job, log: (line: string) => v
   if (!s.alert_enabled) return;
   const [run, ...older] = job.evaluations;
   if (!run || !alertQualifies(s, run) || older.some((r) => alertQualifies(s, r))) return;
-  const { title, body, url } = message(job, run);
   try {
+    const { title, body, url } = message(job, run);
     await deliver(s, title, body, url);
     log(`Alerte envoyée sur le téléphone (${s.alert_channel === 'ntfy' ? 'ntfy' : 'e-mail'}).`);
   } catch (e) {
     log(`Alerte téléphone non envoyée : ${(e as Error).message}`);
-    if (Notification.isSupported()) new Notification({ title: 'ApplyDesk : alerte non envoyée', body: (e as Error).message }).show();
+    try {
+      if (Notification.isSupported()) new Notification({ title: 'ApplyDesk : alerte non envoyée', body: (e as Error).message }).show();
+    } catch {
+      /* la notification est un confort */
+    }
   }
 }
 

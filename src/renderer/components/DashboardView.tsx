@@ -274,13 +274,13 @@ export function DashboardView({ jobs, watch, onOpenJob }: { jobs: Job[]; watch: 
   return (
     <main className="main">
       <div className="main-drag">
-        <div className="row" style={{ minWidth: 0, flex: 1, WebkitAppRegion: 'drag' } as CSSProperties}>
+        <div className="view-title">
           <LayoutDashboard size={16} />
-          <strong>Tableau de bord</strong>
-          <span className="muted small">
-            {plural(d.total, 'offre suivie', 'offres suivies')} · {plural(d.sent, 'candidature envoyée', 'candidatures envoyées')}
-          </span>
+          Tableau de bord
         </div>
+        <span className="view-status">
+          {plural(d.total, 'offre suivie', 'offres suivies')} · {plural(d.sent, 'candidature envoyée', 'candidatures envoyées')}
+        </span>
       </div>
       <div className="content">
         <div className="content-inner dash">

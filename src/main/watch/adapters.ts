@@ -46,10 +46,15 @@ export function normalizeUrl(u: string): string {
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', rsquo: '’', lsquo: '‘', ldquo: '“', rdquo: '”', hellip: '…', eacute: 'é', egrave: 'è', agrave: 'à', ccedil: 'ç', ocirc: 'ô', ecirc: 'ê', icirc: 'î', ucirc: 'û', euml: 'ë', iuml: 'ï', uuml: 'ü', ugrave: 'ù', acirc: 'â', ndash: '–', mdash: '—', laquo: '«', raquo: '»', deg: '°', euro: '€' };
 
+/** String.fromCodePoint lève une erreur hors plage : une entité mal formée ne doit pas faire perdre tout le flux. */
+function codePoint(n: number, raw: string): string {
+  return Number.isInteger(n) && n >= 0 && n <= 0x10ffff ? String.fromCodePoint(n) : raw;
+}
+
 export function decodeEntities(s: string): string {
   return s
-    .replace(/&#x([0-9a-f]+);/gi, (_, h: string) => String.fromCodePoint(parseInt(h, 16)))
-    .replace(/&#(\d+);/g, (_, d: string) => String.fromCodePoint(parseInt(d, 10)))
+    .replace(/&#x([0-9a-f]+);/gi, (m: string, h: string) => codePoint(parseInt(h, 16), m))
+    .replace(/&#(\d+);/g, (m: string, d: string) => codePoint(parseInt(d, 10), m))
     .replace(/&([a-z]+);/gi, (m, name: string) => ENTITIES[name.toLowerCase()] ?? m);
 }
 
@@ -269,7 +274,10 @@ export async function fetchWorkday(url: string, maxItems = WORKDAY_MAX): Promise
       body: JSON.stringify({ appliedFacets: {}, limit: WORKDAY_PAGE, offset, searchText: t.searchText }),
     });
     const data = JSON.parse(text) as { total?: number; jobPostings?: WorkdayPosting[] };
-    total = typeof data.total === 'number' ? data.total : 0;
+    // certains sites ne donnent `total` que sur la première page (0 ensuite) : on garde celui de la première page,
+    // la boucle s'arrête de toute façon sur une page incomplète
+    if (offset === 0) total = typeof data.total === 'number' ? data.total : 0;
+    else if (typeof data.total === 'number' && data.total > 0) total = data.total;
     const page = data.jobPostings ?? [];
     for (const p of page) {
       if (!p.externalPath || !p.title) continue;

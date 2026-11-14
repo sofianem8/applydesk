@@ -15,6 +15,7 @@ import { generateDocuments } from '../pipelines';
 import { getExpress, getJob, getMail, getSettings, newId, runsDir, setExpress, upsertJob } from '../store';
 import { appleMessageText, listAppleAccounts, listAppleMessages } from '../mail/applemail';
 import { sendWithAppleMail } from './send';
+import { localIsoDate } from '../watch/dedup';
 
 const TICK_MS = 30 * 1000;
 const OVERLAP_MS = 20 * 60 * 1000;
@@ -23,6 +24,7 @@ const SEEN_MAX = 2000;
 const LOG_MAX = 100;
 const REQUESTS_MAX = 200;
 const PROFILE_MAX = 30_000;
+const RAW_MAX = 4000;
 /** Subject tag of the mails ApplyDesk sends itself (confirmations): never read back as a request. */
 const TAG = '[ApplyDesk]';
 const PUBLIC_DOMAINS = /^(gmail|googlemail|outlook|hotmail|live|msn|yahoo|ymail|icloud|me|mac|aol|gmx|web|orange|wanadoo|free|sfr|laposte|neuf|bbox|proton|protonmail|pm|tutanota|yandex|mail|zoho)\./i;
@@ -201,7 +203,8 @@ async function check(): Promise<ExpressState> {
       for (const msg of msgs) {
         const id = `${acc.id}|${msg.id}`;
         if (seen.has(id) || newSeen.includes(id)) continue;
-        if (new Date(msg.received_at).getTime() < floor) continue;
+        // message sans date lisible : jamais traité (on ne peut pas garantir qu'il est postérieur à l'activation)
+        if (!(new Date(msg.received_at).getTime() >= floor)) continue;
         if (!trusted.has(msg.from_address) || msg.subject.includes(TAG)) {
           newSeen.push(id);
           continue;
@@ -210,7 +213,9 @@ async function check(): Promise<ExpressState> {
         newSeen.push(id);
         if (!isRequest(msg.subject, body)) continue;
         // the same memo sent to two watched mailboxes arrives twice: handled once
-        if (found.some((f) => f.raw === body.trim()) || x.requests.some((r) => r.raw === body.trim() && Math.abs(new Date(r.received_at).getTime() - new Date(msg.received_at).getTime()) < 10 * 60 * 1000)) continue;
+        // `raw` est tronqué à RAW_MAX : la comparaison se fait sur la même forme (sinon un long mémo partirait deux fois)
+        const raw = body.trim().slice(0, RAW_MAX);
+        if (found.some((f) => f.raw === raw) || x.requests.some((r) => r.raw === raw && Math.abs(new Date(r.received_at).getTime() - new Date(msg.received_at).getTime()) < 10 * 60 * 1000)) continue;
         const memo = parseMemo(body, own);
         found.push({
           id: newId(),
@@ -218,7 +223,7 @@ async function check(): Promise<ExpressState> {
           account_address: acc.address,
           from_address: msg.from_address,
           subject: msg.subject,
-          raw: body.trim().slice(0, 4000),
+          raw,
           recruiter_email: memo.recruiter_email,
           recruiter_name: memo.recruiter_name,
           company: memo.company,
@@ -274,10 +279,14 @@ async function drain(): Promise<void> {
         await processRequest(id);
       } catch (e) {
         const msg = errMsg(e);
-        const r = patchRequest(id, { state: 'erreur', error: msg, step: 'Échec' });
-        addLog(`Échec pour ${r.company || r.title || 'un mémo'} : ${msg}`);
-        notify('CV express : échec', msg);
-        await confirm(r, `Le CV n’a pas pu être préparé : ${msg}\n\nTu peux relancer la demande depuis ApplyDesk (Courrier des recruteurs → CV express).`, []).catch(() => undefined);
+        try {
+          const r = patchRequest(id, { state: 'erreur', error: msg, step: 'Échec' });
+          addLog(`Échec pour ${r.company || r.title || 'un mémo'} : ${msg}`);
+          notify('CV express : échec', msg);
+          await confirm(r, `Le CV n’a pas pu être préparé : ${msg}\n\nTu peux relancer la demande depuis ApplyDesk (Courrier des recruteurs → CV express).`, []).catch(() => undefined);
+        } catch {
+          /* demande retirée entre-temps : les suivantes de la file sont quand même traitées */
+        }
       }
     }
   } finally {
@@ -285,8 +294,9 @@ async function drain(): Promise<void> {
   }
 }
 
+/** Jour local : le plafond du jour repart à minuit, heure locale. */
 function today(): string {
-  return new Date().toISOString().slice(0, 10);
+  return localIsoDate();
 }
 
 async function brief(r: ExpressRequest, runDir: string): Promise<{ company: string; company_basis: string; title: string; lang: 'fr' | 'en'; event: string; recruiter_name: string; posting: string; brand: string | null; cost: number | null }> {
@@ -363,7 +373,9 @@ function placeholders(text: string): string[] {
 }
 
 function copyToICloud(r: ExpressRequest, folder: string, files: string[], email?: { subject: string; body: string }): string {
-  const dir = path.join(getExpress().icloud_dir, folder);
+  const root = getExpress().icloud_dir.trim();
+  if (!root) throw new Error('dossier iCloud Drive non renseigné');
+  const dir = path.join(root, folder);
   fs.mkdirSync(dir, { recursive: true });
   for (const f of files) fs.copyFileSync(f, path.join(dir, path.basename(f)));
   if (email) fs.writeFileSync(path.join(dir, 'Mail.txt'), `À : ${r.recruiter_email || '(aucune adresse)'}\nObjet : ${email.subject}\n\n${email.body}\n`, 'utf8');
@@ -501,14 +513,27 @@ async function deliver(id: string, subject: string, body: string, attachments: s
   await confirm(r, `Ton CV pour ${r.title}${r.company ? ` chez ${r.company}` : ''}${r.company_basis && r.company_basis !== 'indiquée dans le mémo' ? ` (entreprise déduite : ${r.company_basis})` : ''} a été envoyé à ${r.recruiter_email}.\n\nObjet : ${subject}\n\n${body}${extra}`, attachments).catch((e) => addLog(`Confirmation non envoyée : ${errMsg(e)}`));
 }
 
+/** Demandes dont l'envoi manuel est en cours : un double clic n'envoie pas deux fois le CV au recruteur. */
+const sending = new Set<string>();
+
 async function sendNow(id: string): Promise<void> {
+  if (sending.has(id)) throw new Error('L’envoi de cette demande est déjà en cours.');
+  sending.add(id);
+  try {
+    await sendNowOnce(id);
+  } finally {
+    sending.delete(id);
+  }
+}
+
+async function sendNowOnce(id: string): Promise<void> {
   const r = findRequest(id);
   if (r.state !== 'a_verifier' && r.state !== 'icloud') throw new Error('Cette demande n’est pas en attente d’envoi.');
   if (!r.recruiter_email) throw new Error('Aucune adresse de recruteur dans ce mémo.');
   const job = r.job_id ? getExpressJob(r.job_id) : null;
   const run = job?.generations.find((g) => g.result);
   const cv = pdfOf(run, 'cv');
-  if (!cv || !run?.result?.cover_email) throw new Error('CV ou mail introuvable : relance la demande.');
+  if (!cv || !run?.result?.cover_email || !run.result.cover_email.body?.trim()) throw new Error('CV ou mail introuvable : relance la demande.');
   const letter = pdfOf(run, 'letter');
   const attachments = [cv, ...(getExpress().attach_letter && letter ? [letter] : [])];
   await deliver(id, run.result.cover_email.subject, run.result.cover_email.body, attachments, '');
@@ -548,7 +573,7 @@ export function startExpress(getWin: () => BrowserWindow | null): void {
   ipcMain.handle('express:retry', (_e, id: string) => {
     win();
     const r = findRequest(id);
-    if (r.state === 'en_cours' || queue.includes(id)) throw new Error('Cette demande est déjà en cours.');
+    if (r.state === 'en_cours' || queue.includes(id) || sending.has(id)) throw new Error('Cette demande est déjà en cours.');
     const st = patchRequest(id, { state: 'en_attente', error: null, step: 'Relancée, en file d’attente' });
     enqueue(st.id);
     return getExpress();
@@ -565,13 +590,18 @@ export function startExpress(getWin: () => BrowserWindow | null): void {
   );
 
   keepAwake(getExpress().enabled);
+  let lastFailureAt = 0;
   const tick = async () => {
-    const x = getExpress();
-    if (!x.enabled || running) return;
-    if (x.last_check_at && Date.now() - new Date(x.last_check_at).getTime() < Math.max(1, x.interval_minutes) * 60 * 1000) return;
     try {
+      const x = getExpress();
+      if (!x.enabled || running) return;
+      const every = Math.max(1, x.interval_minutes) * 60 * 1000;
+      if (x.last_check_at && Date.now() - new Date(x.last_check_at).getTime() < every) return;
+      // après un échec (last_check_at inchangé), nouvel essai à l'intervalle normal et non toutes les 30 secondes
+      if (Date.now() - lastFailureAt < every) return;
       await check();
     } catch {
+      lastFailureAt = Date.now();
       /* in the log */
     }
   };

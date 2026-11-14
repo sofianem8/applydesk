@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BriefcaseBusiness, ExternalLink, FileText, MessageSquarePlus, MessagesSquare, Mic, Sparkles, Wand2 } from 'lucide-react';
+import { AlertCircle, BriefcaseBusiness, CheckCircle2, ExternalLink, FileText, MessageSquarePlus, MessagesSquare, Mic, Sparkles, Wand2 } from 'lucide-react';
+import type { CSSProperties } from 'react';
 import type { Answer, AppState, GenerateOptions, Job, JobStatus, ProfileInfo, ProgressEvent, Settings, TaskKind, EnvCheck } from '@shared/types';
 import { JOB_STATUS_LABELS } from '@shared/types';
 import { api, isMock } from './api';
@@ -15,7 +16,7 @@ import { ProfileSetup } from './components/ProfileSetup';
 import { WatchView } from './components/WatchView';
 import { DashboardView } from './components/DashboardView';
 import { MailView } from './components/MailView';
-import { formatDuration } from './components/ui';
+import { cleanError, formatDuration, simpleStatus } from './components/ui';
 import { JobFacts } from './components/JobFacts';
 
 type Tab = 'annonce' | 'evaluation' | 'candidature' | 'entretien' | 'questions' | 'precisions';
@@ -25,8 +26,12 @@ interface Progress {
   task: JobTask;
   message: string;
   startedAt: number;
-  log: string[];
 }
+
+const TABS: Tab[] = ['annonce', 'evaluation', 'candidature', 'entretien', 'questions', 'precisions'];
+const TASK_TITLE: Record<JobTask, string> = { evaluate: 'Évaluation en cours', generate: 'Préparation du CV et de la lettre', interview: 'Préparation de l’entretien' };
+/** Teinte de la pastille de statut (mêmes teintes que les rubriques du menu). */
+const STATUS_HUE: Record<JobStatus, number> = { nouveau: 210, evalue: 262, genere: 188, envoye: 228, entretien: 38, offre: 140, refus: 4, abandonne: 0 };
 
 export function App() {
   const [state, setState] = useState<AppState | null>(null);
@@ -75,8 +80,9 @@ export function App() {
       const task = e.task;
       setProgress((p) => {
         const cur = p[e.jobId];
-        if (e.type === 'status') return { ...p, [e.jobId]: { task, message: e.message, startedAt: cur?.startedAt ?? Date.now(), log: [...(cur?.log ?? []), e.message].slice(-80) } };
-        if (e.type === 'log') return { ...p, [e.jobId]: { task, message: cur?.message ?? '', startedAt: cur?.startedAt ?? Date.now(), log: [...(cur?.log ?? []), e.line].slice(-80) } };
+        // Une seule ligne d'état, en clair : le détail technique (commandes, fichiers lus) n'est pas affiché.
+        if (e.type === 'status') return { ...p, [e.jobId]: { task, message: simpleStatus(task, e.message, cur?.message), startedAt: cur?.startedAt ?? Date.now() } };
+        if (e.type === 'log') return p;
         const { [e.jobId]: _drop, ...rest } = p;
         return rest;
       });
@@ -135,6 +141,12 @@ export function App() {
       if ((e.metaKey || e.ctrlKey) && e.key === ',') {
         e.preventDefault();
         setShowSettings(true);
+      }
+      // ⌘1 à ⌘6 : onglets de l'annonce ouverte
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && /^[1-6]$/.test(e.key)) {
+        e.preventDefault();
+        setView('jobs');
+        setTab(TABS[Number(e.key) - 1]);
       }
     };
     window.addEventListener('keydown', h);
@@ -214,21 +226,21 @@ export function App() {
       if (thenEvaluate) void evaluate(id);
       return true;
     } catch (e) {
-      showToast((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '').split('\n')[0], true);
+      showToast(cleanError(e), true);
       return false;
     }
   };
 
   const evaluate = async (id: string) => {
     setTab('evaluation');
-    setProgress((p) => ({ ...p, [id]: { task: 'evaluate', message: 'Démarrage…', startedAt: Date.now(), log: [] } }));
+    setProgress((p) => ({ ...p, [id]: { task: 'evaluate', message: 'Démarrage…', startedAt: Date.now() } }));
     try {
       const updated = await api.evaluate(id);
       patchJob(updated);
       void api.getProfile().then((p) => setProfile({ ...p, content: '' }));
       showToast(`Évaluation terminée : ${updated.evaluations[0]?.derived.overall ?? '?'} / 100`);
     } catch (e) {
-      const msg = (e as Error).message.split('\n')[0];
+      const msg = cleanError(e);
       showToast(msg, true);
       setTab('annonce');
       if (/Aucune source de profil/i.test(msg)) setShowProfile(true);
@@ -241,14 +253,14 @@ export function App() {
   };
 
   const generate = async (id: string, lang: 'fr' | 'en', options: GenerateOptions) => {
-    setProgress((p) => ({ ...p, [id]: { task: 'generate', message: 'Démarrage…', startedAt: Date.now(), log: [] } }));
+    setProgress((p) => ({ ...p, [id]: { task: 'generate', message: 'Démarrage…', startedAt: Date.now() } }));
     try {
       const updated = await api.generate(id, lang, options);
       patchJob(updated);
-      showToast('CV et lettre générés dans le coffre et le dossier Candidatures des Documents.');
+      showToast('CV et lettre prêts.');
     } catch (e) {
       await refresh();
-      showToast((e as Error).message.split('\n')[0], true);
+      showToast(cleanError(e), true);
     } finally {
       setProgress((p) => {
         const { [id]: _d, ...rest } = p;
@@ -258,13 +270,13 @@ export function App() {
   };
 
   const prepareInterview = async (id: string, lang: 'fr' | 'en', notes: string) => {
-    setProgress((p) => ({ ...p, [id]: { task: 'interview', message: 'Démarrage…', startedAt: Date.now(), log: [] } }));
+    setProgress((p) => ({ ...p, [id]: { task: 'interview', message: 'Démarrage…', startedAt: Date.now() } }));
     try {
       const updated = await api.prepareInterview(id, lang, notes);
       patchJob(updated);
       showToast('Trame d’entretien prête.');
     } catch (e) {
-      showToast((e as Error).message.split('\n')[0], true);
+      showToast(cleanError(e), true);
     } finally {
       setProgress((p) => {
         const { [id]: _d, ...rest } = p;
@@ -272,6 +284,8 @@ export function App() {
       });
     }
   };
+
+  const hasProfile = !!profile?.exists || !!state?.settings.profile_sources?.some((x) => x.enabled);
 
   const saveSettings = async (s: Settings) => {
     const saved = await api.saveSettings(s);
@@ -285,7 +299,7 @@ export function App() {
 
   return (
     <div className="app">
-      <Sidebar jobs={state?.jobs ?? []} selectedId={view === 'jobs' ? selectedId : null} onSelect={(id) => { setView('jobs'); setSelectedId(id); }} onNew={() => { setView('jobs'); void newJob(); }} onSettings={() => setShowSettings(true)} onProfile={() => setShowProfile(true)} profile={profile} watchActive={view === 'watch'} onWatch={() => setView('watch')} dashboardActive={view === 'dashboard'} onDashboard={() => setView('dashboard')} mailActive={view === 'mail'} onMail={() => setView('mail')} mailPending={mailPending} running={running} />
+      <Sidebar jobs={state?.jobs ?? []} selectedId={view === 'jobs' ? selectedId : null} onSelect={(id) => { setView('jobs'); setSelectedId(id); }} onNew={() => { setView('jobs'); void newJob(); }} onSettings={() => setShowSettings(true)} onProfile={() => setShowProfile(true)} profile={profile ? { ...profile, exists: hasProfile } : null} watchActive={view === 'watch'} onWatch={() => setView('watch')} dashboardActive={view === 'dashboard'} onDashboard={() => setView('dashboard')} mailActive={view === 'mail'} onMail={() => setView('mail')} mailPending={mailPending} running={running} />
       {view === 'dashboard' && state ? (
         <DashboardView jobs={state.jobs} watch={state.watch} onOpenJob={(id) => { setView('jobs'); setSelectedId(id); setTab('annonce'); }} />
       ) : view === 'mail' && state ? (
@@ -296,23 +310,24 @@ export function App() {
       <main className="main">
         <div className="main-drag">
           {job ? (
-            <div className="tabs">
-              <button className={`tab ${tab === 'annonce' ? 'active' : ''}`} onClick={() => setTab('annonce')}>
+            <div className="tabs job-tabs" role="tablist">
+              <button role="tab" aria-selected={tab === 'annonce'} className={`tab ${tab === 'annonce' ? 'active' : ''}`} onClick={() => setTab('annonce')} title="Annonce (⌘1)">
                 <FileText size={14} /> Annonce
               </button>
-              <button className={`tab ${tab === 'evaluation' ? 'active' : ''}`} onClick={() => setTab('evaluation')}>
+              <button role="tab" aria-selected={tab === 'evaluation'} className={`tab ${tab === 'evaluation' ? 'active' : ''}`} onClick={() => setTab('evaluation')} title="Évaluation (⌘2)">
                 <Sparkles size={14} /> Évaluation {ev && <span className="dot" />}
               </button>
-              <button className={`tab ${tab === 'candidature' ? 'active' : ''}`} onClick={() => setTab('candidature')}>
+              <button role="tab" aria-selected={tab === 'candidature'} className={`tab ${tab === 'candidature' ? 'active' : ''}`} onClick={() => setTab('candidature')} title="CV et lettre (⌘3)">
                 <Wand2 size={14} /> Candidature {job.generations.some((g) => g.result) && <span className="dot" />}
               </button>
-              <button className={`tab ${tab === 'entretien' ? 'active' : ''}`} onClick={() => setTab('entretien')}>
+              <button role="tab" aria-selected={tab === 'entretien'} className={`tab ${tab === 'entretien' ? 'active' : ''}`} onClick={() => setTab('entretien')} title="Préparer l’entretien (⌘4)">
                 <Mic size={14} /> Entretien {job.interviews.length > 0 && <span className="dot" />}
               </button>
-              <button className={`tab ${tab === 'questions' ? 'active' : ''}`} onClick={() => setTab('questions')} title="Poser des questions à l’IA sur ce poste">
+              <span className="tab-sep" aria-hidden />
+              <button role="tab" aria-selected={tab === 'questions'} className={`tab ${tab === 'questions' ? 'active' : ''}`} onClick={() => setTab('questions')} title="Poser des questions à l’IA sur ce poste (⌘5)">
                 <MessagesSquare size={14} /> Questions {(job.chat?.length ?? 0) > 0 && <span className="dot" />}
               </button>
-              <button className={`tab ${tab === 'precisions' ? 'active' : ''}`} onClick={() => setTab('precisions')} title="Répondre aux points soulevés et corriger la candidature">
+              <button role="tab" aria-selected={tab === 'precisions'} className={`tab ${tab === 'precisions' ? 'active' : ''}`} onClick={() => setTab('precisions')} title="Répondre aux points soulevés et corriger la candidature (⌘6)">
                 <MessageSquarePlus size={14} /> Précisions {job.answers.some((a) => a.answer.trim()) && <span className="dot" />}
               </button>
             </div>
@@ -320,7 +335,7 @@ export function App() {
             <span />
           )}
           {job && (
-            <select className="status-select" value={job.status} onChange={async (e) => patchJob(await api.updateJob(job.id, { status: e.target.value as JobStatus }))}>
+            <select className="status-select" title="Statut de la candidature" style={{ '--sh': STATUS_HUE[job.status] } as CSSProperties} value={job.status} onChange={async (e) => patchJob(await api.updateJob(job.id, { status: e.target.value as JobStatus }))}>
               {(Object.keys(JOB_STATUS_LABELS) as JobStatus[]).map((s) => (
                 <option key={s} value={s}>
                   {JOB_STATUS_LABELS[s]}
@@ -331,32 +346,43 @@ export function App() {
         </div>
         <div className="content">
           {env && !env.auth.logged_in && (
-            <div className="callout bad" style={{ maxWidth: 1040, margin: '0 auto 16px' }}>
-              <span style={{ flex: 1 }}>
-                <b>Aucun accès Claude :</b> {env.auth.detail}. Les évaluations, dossiers et entretiens échoueront tant que ce n’est pas réglé.
-                {env.auth.mode === 'subscription' ? ' Clique « Se connecter à Claude » : le Terminal s’ouvre, autorise dans le navigateur, colle le code affiché, valide, puis reviens dans l’app.' : ' Vérifie la clé API ou passe en mode abonnement dans les réglages.'}
+            <div className="banner" role="alert">
+              <AlertCircle size={16} />
+              <span title={env.auth.detail}>
+                <b>Claude n’est pas connecté.</b> {env.auth.mode === 'api_key' ? 'Vérifie la clé API ou passe en mode abonnement dans les réglages.' : 'Connecte-toi pour lancer une évaluation ou un dossier.'}
               </span>
-              <span className="row">
-                <button className="btn sm primary" onClick={() => void api.loginClaude()}>
-                  Se connecter à Claude
+              {env.auth.mode === 'api_key' ? (
+                <button className="btn sm" onClick={() => setShowSettings(true)}>
+                  Réglages
                 </button>
-                <button className="btn sm" onClick={() => void refreshEnv()}>
-                  Revérifier
+              ) : (
+                <button className="btn sm primary" onClick={() => void api.loginClaude()} title="Le Terminal s’ouvre : autorise dans le navigateur, colle le code affiché, puis reviens ici">
+                  Se connecter
                 </button>
-              </span>
+              )}
+              <button className="btn sm ghost" onClick={() => void refreshEnv()}>
+                Revérifier
+              </button>
             </div>
           )}
           {!job && (
             <div className="empty">
               <div className="inner">
                 <div className="compass">
-                  <BriefcaseBusiness size={36} />
+                  <BriefcaseBusiness size={30} />
                 </div>
-                <h2>Évalue une offre, puis candidate</h2>
-                <p>Colle une annonce : ApplyDesk la compare à ta fiche profil Obsidian, chiffre le package probable, la met face à ton poste actuel, puis génère un CV et une lettre optimisés ATS, en français ou en anglais.</p>
-                <button className="btn primary lg" style={{ marginTop: 18 }} onClick={() => void newJob()}>
+                <h2>{state && state.jobs.length ? 'Choisis une annonce' : 'Évalue une offre, puis candidate'}</h2>
+                <p>
+                  {state && state.jobs.length
+                    ? 'Sélectionne une annonce dans la liste, ou ajoutes-en une nouvelle.'
+                    : 'Colle une annonce ou son lien : ApplyDesk la compare à ton profil, estime le package, puis prépare un CV et une lettre adaptés.'}
+                </p>
+                <button className="btn primary lg" style={{ marginTop: 20 }} onClick={() => void newJob()}>
                   <Sparkles size={16} /> Nouvelle annonce
                 </button>
+                <p className="empty-hint">
+                  <kbd>⌘N</kbd> Le texte ou le lien copié dans le presse-papiers est repris automatiquement.
+                </p>
               </div>
             </div>
           )}
@@ -383,22 +409,16 @@ export function App() {
               {meta && <JobFacts meta={meta} />}
 
               {prog && (
-                <div className="progress" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
-                  <div className="row">
-                    <span className="spinner" />
-                    <span className="msg">{prog.task === 'evaluate' ? 'Évaluation en cours' : prog.task === 'generate' ? 'Génération du dossier' : 'Préparation de l’entretien'} — {prog.message}</span>
-                    <span className="elapsed">{formatDuration(Date.now() - prog.startedAt)}</span>
-                    <button className="btn sm ghost" onClick={() => void api.cancel(job.id)}>
-                      Annuler
-                    </button>
-                  </div>
-                  {prog.log.length > 1 && (
-                    <div className="log">
-                      {prog.log.slice(-8).map((l, i) => (
-                        <div key={i}>{l}</div>
-                      ))}
-                    </div>
-                  )}
+                <div className="progress" role="status">
+                  <span className="spinner" />
+                  <span className="msg">
+                    <b>{TASK_TITLE[prog.task]}</b>
+                    <span>{prog.message}</span>
+                  </span>
+                  <span className="elapsed">{formatDuration(Date.now() - prog.startedAt)}</span>
+                  <button className="btn sm ghost" onClick={() => void api.cancel(job.id)}>
+                    Annuler
+                  </button>
                 </div>
               )}
 
@@ -410,7 +430,7 @@ export function App() {
                   onEvaluate={() => void evaluate(job.id)}
                   onImportUrl={(url, thenEvaluate) => importUrl(job.id, url, thenEvaluate)}
                   onDelete={async () => {
-                    if (!window.confirm('Supprimer cette annonce et ses évaluations ? Les fichiers déjà générés restent sur le disque.')) return;
+                    if (!window.confirm(`Supprimer cette annonce et ses évaluations ? ${state?.settings.trash_folders_on_close ? 'Son dossier de candidature ira à la corbeille.' : 'Les fichiers déjà générés restent sur le disque.'}`)) return;
                     await api.deleteJob(job.id);
                     const s = await refresh();
                     setSelectedId(s.jobs[0]?.id ?? null);
@@ -421,10 +441,9 @@ export function App() {
                 (ev ? (
                   <>
                     <div className="row between" style={{ marginBottom: 12 }}>
-                      <span className="muted small">
-                        Évaluée le {new Date(ev.created_at).toLocaleString('fr-FR')} · {ev.model} · {formatDuration(ev.duration_ms)}
-                        {ev.cost_usd != null ? ` · ${ev.cost_usd.toFixed(2)} $` : ''} · fiche profil du {new Date(ev.profile_mtime).toLocaleDateString('fr-FR')}
-                        {job.evaluations.length > 1 ? ` · ${job.evaluations.length} évaluations` : ''}
+                      <span className="muted small" title={`Modèle ${ev.model} · ${formatDuration(ev.duration_ms)}${ev.cost_usd != null ? ` · ${ev.cost_usd.toFixed(2)} $` : ''} · profil du ${new Date(ev.profile_mtime).toLocaleDateString('fr-FR')}`}>
+                        Évaluée le {new Date(ev.created_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}
+                        {job.evaluations.length > 1 ? ` · ${job.evaluations.length}e évaluation` : ''}
                       </span>
                       <div className="row">
                         <button className="btn sm" disabled={busy} onClick={() => void evaluate(job.id)}>
@@ -467,7 +486,7 @@ export function App() {
                     <div className="empty" style={{ height: 'auto', padding: '60px 0' }}>
                       <div className="inner">
                         <h2>Pas encore d’évaluation</h2>
-                        <p>Colle l’annonce dans l’onglet Annonce puis lance l’évaluation : score, exigences, mots-clés, packages, comparaison avec ton poste actuel.</p>
+                        <p>{job.posting.trim() ? 'Lance l’évaluation : score, exigences, mots-clés, package probable et comparaison avec ton poste actuel.' : 'Ajoute d’abord le texte ou le lien de l’annonce dans l’onglet Annonce.'}</p>
                         <button className="btn primary" style={{ marginTop: 14 }} disabled={!job.posting.trim()} onClick={() => void evaluate(job.id)}>
                           <Sparkles size={14} /> Évaluer maintenant
                         </button>
@@ -501,7 +520,12 @@ export function App() {
       )}
       {showSettings && state && <SettingsModal settings={state.settings} onSave={saveSettings} onClose={() => setShowSettings(false)} />}
       {showProfile && state && <ProfileSetup settings={state.settings} selectedJobId={selectedId} onSettingsChanged={async () => { await refresh(); void api.getProfile().then((p) => setProfile({ ...p, content: '' })); }} onClose={() => setShowProfile(false)} />}
-      {toast && <div className={`toast ${toast.error ? 'error' : ''}`}>{toast.text}</div>}
+      {toast && (
+        <div className={`toast ${toast.error ? 'error' : ''}`} role="status" onClick={() => setToast(null)}>
+          {toast.error ? <AlertCircle size={15} /> : <CheckCircle2 size={15} />}
+          {toast.text}
+        </div>
+      )}
     </div>
   );
 }

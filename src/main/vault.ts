@@ -36,6 +36,8 @@ const advIcon = { offer: '➡️ offre', current: '⬅️ actuel', equal: '＝' 
 const aiLabel = { menace: 'Menacé', augmente: 'Augmenté', mixte: 'Mixte' } as const;
 const recoLabel = { postuler: 'Postuler', postuler_sous_conditions: 'Postuler sous conditions', passer: 'Passer' } as const;
 
+/** Entier borné : une note hors plage renvoyée par le modèle ferait planter String.repeat. */
+const clampInt = (n: unknown, min: number, max: number) => Math.max(min, Math.min(max, Math.round(Number(n) || 0)));
 const esc = (s: string) => String(s ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
 const fmtDate = (iso: string) => {
   const d = new Date(iso);
@@ -55,7 +57,7 @@ export function evaluationMarkdown(job: Job, run: EvaluationRun): string {
   lines.push(`score: ${d.overall}`);
   lines.push(`chance_entretien: ${Math.round(ev.score.interview_chance)}`);
   lines.push(`recommandation: ${ev.pitch.recommendation}`);
-  if (job.source_url) lines.push(`source: "${job.source_url}"`);
+  if (job.source_url) lines.push(`source: "${job.source_url.replace(/[\r\n]+/g, ' ').replace(/"/g, '\\"')}"`);
   lines.push('---');
   lines.push('');
   lines.push(`# 🧭 Évaluation — ${m.company} · ${m.title}`);
@@ -152,7 +154,8 @@ export function evaluationMarkdown(job: Job, run: EvaluationRun): string {
   lines.push('### Inconvénients');
   for (const c of ev.comparison.cons) lines.push(`- ${esc(c)}`);
   lines.push('');
-  lines.push(`**Prestige :** ${'★'.repeat(Math.round(ev.comparison.prestige.score))}${'☆'.repeat(5 - Math.round(ev.comparison.prestige.score))} — ${esc(ev.comparison.prestige.comment)}`);
+  const stars = clampInt(ev.comparison.prestige.score, 0, 5);
+  lines.push(`**Prestige :** ${'★'.repeat(stars)}${'☆'.repeat(5 - stars)} — ${esc(ev.comparison.prestige.comment)}`);
   lines.push('');
   lines.push(`**Exposition à l’IA :** ${aiLabel[ev.comparison.ai_exposure.status]} — ${esc(ev.comparison.ai_exposure.comment)}`);
   lines.push('');
@@ -206,7 +209,7 @@ export function evaluationMarkdown(job: Job, run: EvaluationRun): string {
 }
 
 export function writeEvaluationNote(settings: Settings, job: Job, run: EvaluationRun): string | null {
-  if (!settings.write_vault_notes) return null;
+  if (!settings.write_vault_notes || !settings.vault_candidatures_path) return null;
   const folder = path.join(settings.vault_candidatures_path, applicationFolderName(run.evaluation.meta.company, run.evaluation.meta.title, new Date(job.created_at)));
   fs.mkdirSync(folder, { recursive: true });
   const file = path.join(folder, 'Évaluation du poste.md');
@@ -216,7 +219,8 @@ export function writeEvaluationNote(settings: Settings, job: Job, run: Evaluatio
 
 /** Keeps the "🎯 Suivi des Candidatures" note in sync (the profile sheet links to it). */
 export function writeTrackingNote(settings: Settings, jobs: Job[]): string | null {
-  if (!settings.write_vault_notes) return null;
+  // sans chemin de fiche, path.dirname('') vaut « . » : la note partirait dans le dossier courant du processus
+  if (!settings.write_vault_notes || !settings.profile_path) return null;
   const dir = path.dirname(settings.profile_path);
   if (!fs.existsSync(dir)) return null;
   const file = path.join(dir, '🎯 Suivi des Candidatures.md');
@@ -286,7 +290,7 @@ export function interviewMarkdown(job: Job, run: InterviewRun): string {
   L.push('');
   p.questions.forEach((q, i) => {
     L.push(`### ${i + 1}. ${q.question}`);
-    L.push(`*${CAT_LABEL[q.category] ?? q.category} · difficulté ${'●'.repeat(Math.round(q.difficulty))}${'○'.repeat(3 - Math.round(q.difficulty))} · ce que cherche le recruteur : ${q.why_asked}*`);
+    L.push(`*${CAT_LABEL[q.category] ?? q.category} · difficulté ${'●'.repeat(clampInt(q.difficulty, 0, 3))}${'○'.repeat(3 - clampInt(q.difficulty, 0, 3))} · ce que cherche le recruteur : ${q.why_asked}*`);
     L.push('');
     L.push(q.suggested_answer);
     L.push('');
@@ -355,7 +359,7 @@ export function interviewMarkdown(job: Job, run: InterviewRun): string {
 }
 
 export function writeInterviewNote(settings: Settings, job: Job, run: InterviewRun): string | null {
-  if (!settings.write_vault_notes) return null;
+  if (!settings.write_vault_notes || !settings.vault_candidatures_path) return null;
   const ev = job.evaluations[0];
   const folder = path.join(settings.vault_candidatures_path, applicationFolderName(ev?.evaluation.meta.company || job.company, ev?.evaluation.meta.title || job.title, new Date(job.created_at)));
   fs.mkdirSync(folder, { recursive: true });

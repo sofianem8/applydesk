@@ -17,6 +17,7 @@ import { forgetAccount, accessToken, signIn } from './oauth';
 import { listMessages, messageText, pdfAttachments, type GraphMessage, type PdfAttachment } from './graph';
 import { appleMessageText, applePdfAttachments, listAppleAccounts, listAppleMessages } from './applemail';
 import { checkCandidate, OPEN_STATUSES, statusChange } from './match';
+import { localIsoDate } from '../watch/dedup';
 
 const FOLDERS: MailFolder[] = ['inbox', 'junkemail'];
 const FOLDER_LABEL: Record<MailFolder, string> = { inbox: 'boîte de réception', junkemail: 'courrier indésirable' };
@@ -32,6 +33,7 @@ const BUDGET_USD = 1;
 const TICK_MS = 60 * 1000;
 const FIRST_TICK_MS = 2 * 60 * 1000;
 const NOTIFY_MAX = 3;
+const FAILURE_BACKOFF_MS = 5 * 60 * 1000;
 
 let running = false;
 let currentWin: BrowserWindow | null = null;
@@ -241,6 +243,8 @@ function keepAttachments(c: Candidate, matchId: string): MailAttachment[] {
       const dir = attachmentsDir(matchId);
       fs.mkdirSync(dir, { recursive: true });
       saved = path.join(dir, safeName(p.name));
+      // deux pièces jointes du même nom : la seconde ne remplace pas la première
+      if (fs.existsSync(saved)) saved = path.join(dir, `${out.length + 1}-${safeName(p.name)}`);
       fs.copyFileSync(p.tmpPath, saved);
     } catch {
       saved = null;
@@ -344,6 +348,8 @@ export async function runMail(win: BrowserWindow | null): Promise<MailRunSummary
         const seen = new Set(acc.seen_ids ?? []);
         const newlySeen: string[] = [];
         const watermarks: MailAccount['watermarks'] = { ...(acc.watermarks ?? {}) };
+        // retenus seulement si tout le compte a été lu : sinon ils seraient classés maintenant puis relus au passage suivant
+        const kept: Array<Omit<Candidate, 'key'>> = [];
         let count = 0;
         for (const folder of FOLDERS) {
           const wm = acc.watermarks?.[folder];
@@ -355,12 +361,13 @@ export async function runMail(win: BrowserWindow | null): Promise<MailRunSummary
             if (msg.received_at > newest) newest = msg.received_at;
             if (seen.has(msg.id)) continue;
             const check = checkCandidate(msg, openJobs, own);
-            if (check.keep) candidates.push({ key: `m${candidates.length + 1}`, account: acc, folder, msg, hints: check.job_ids, body: '', pdfs: [] });
+            if (check.keep) kept.push({ account: acc, folder, msg, hints: check.job_ids, body: '', pdfs: [] });
             else newlySeen.push(msg.id);
           }
           if (newest) watermarks[folder] = newest;
         }
         summary.scanned += count;
+        for (const k of kept) candidates.push({ ...k, key: `m${candidates.length + 1}` });
         pendingSeen.set(acc.id, { seen: newlySeen, watermarks });
         patchAccount(acc.id, { last_checked_at: new Date().toISOString(), last_error: null, last_count: count });
       } catch (e) {
@@ -384,9 +391,10 @@ export async function runMail(win: BrowserWindow | null): Promise<MailRunSummary
       for (let start = 0; start < candidates.length; start += BATCH) {
         const batch = candidates.slice(start, start + BATCH);
         const prompt = tpl
-          .replace('{{TODAY}}', new Date().toISOString().slice(0, 10))
-          .replace('{{APPLICATIONS}}', applicationsBlock(openJobs))
-          .replace('{{MAILS}}', mailsBlock(batch));
+          // fonctions de remplacement : un « $& » ou « $' » dans un mail ne doit pas être interprété par replace
+          .replace('{{TODAY}}', () => localIsoDate())
+          .replace('{{APPLICATIONS}}', () => applicationsBlock(openJobs))
+          .replace('{{MAILS}}', () => mailsBlock(batch));
         try {
           fs.mkdirSync(runDir, { recursive: true });
           fs.writeFileSync(path.join(runDir, `prompt-${start / BATCH + 1}.md`), prompt, 'utf8');
@@ -434,7 +442,9 @@ export async function runMail(win: BrowserWindow | null): Promise<MailRunSummary
         const watermarks = { ...p.watermarks };
         for (const c of candidates) {
           if (c.account.id !== a.id || !failed.has(c.key)) continue;
-          const before = new Date(new Date(c.msg.received_at).getTime() - 1000).toISOString();
+          const at = new Date(c.msg.received_at).getTime();
+          if (Number.isNaN(at)) continue; // message sans date : toISOString lèverait une erreur et tout le passage serait perdu
+          const before = new Date(at - 1000).toISOString();
           const cur = watermarks[c.folder];
           if (!cur || before < cur) watermarks[c.folder] = before;
         }
@@ -589,11 +599,15 @@ export function startMailWatch(getWin: () => BrowserWindow | null): void {
   });
 
   const launchedAt = Date.now();
+  let lastFailureAt = 0;
   const tick = async () => {
     try {
       if (running || !dueNow(getMail(), launchedAt)) return;
+      // après un échec (last_run_at inchangé), pas de nouvel essai à chaque minute
+      if (Date.now() - lastFailureAt < FAILURE_BACKOFF_MS) return;
       await runMail(win());
     } catch {
+      lastFailureAt = Date.now();
       /* already in the log */
     }
   };

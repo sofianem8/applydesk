@@ -78,7 +78,13 @@ export function jobFolders(s: Settings, job: Job): string[] {
 export async function trashJobFolders(s: Settings, job: Job, reason: 'supprimée' | 'close'): Promise<string[]> {
   if (!s.trash_folders_on_close) return [];
   const moved: string[] = [];
-  for (const d of jobFolders(s, job)) {
+  let folders: string[] = [];
+  try {
+    folders = jobFolders(s, job);
+  } catch (e) {
+    console.error('[dossier] dossiers de la candidature illisibles', e);
+  }
+  for (const d of folders) {
     try {
       await shell.trashItem(d);
       moved.push(d);
@@ -86,12 +92,16 @@ export async function trashJobFolders(s: Settings, job: Job, reason: 'supprimée
       console.error('[dossier] corbeille impossible', d, e);
     }
   }
-  if (moved.length && Notification.isSupported()) {
-    const what = reason === 'supprimée' ? 'Annonce supprimée' : 'Candidature close';
-    new Notification({
-      title: `${what} : dossier mis à la corbeille`,
-      body: `${job.company ? `${job.company} — ` : ''}${job.title}\n${moved.length} dossier${moved.length > 1 ? 's' : ''} (récupérable${moved.length > 1 ? 's' : ''} dans la Corbeille)`,
-    }).show();
+  try {
+    if (moved.length && Notification.isSupported()) {
+      const what = reason === 'supprimée' ? 'Annonce supprimée' : 'Candidature close';
+      new Notification({
+        title: `${what} : dossier mis à la corbeille`,
+        body: `${job.company ? `${job.company} — ` : ''}${job.title}\n${moved.length} dossier${moved.length > 1 ? 's' : ''} (récupérable${moved.length > 1 ? 's' : ''} dans la Corbeille)`,
+      }).show();
+    }
+  } catch {
+    /* la notification est un confort */
   }
   return moved;
 }

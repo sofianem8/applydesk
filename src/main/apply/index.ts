@@ -10,7 +10,8 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { app, BrowserWindow, ipcMain, Notification } from 'electron';
 import type { ApplyReportState, ApplySession, GeneratedFile, Job } from '@shared/types';
 import { getShellEnv, resolveClaude } from '../env';
-import { getJob, getSettings, runsDir, upsertJob } from '../store';
+import { getJob, getSettings, loadState, runsDir, upsertJob } from '../store';
+import { writeTrackingNote } from '../vault';
 import { composeProfile, extractWithPython } from '../profile';
 import { explainError } from '../claude';
 import { fill, template, userNotesBlock } from '../pipelines';
@@ -237,7 +238,8 @@ const STATE_TITLES: Record<ApplyReportState, string> = {
 
 function sendUser(run: Run, content: string): void {
   const child = run.child;
-  if (!child || !child.stdin || child.stdin.destroyed) throw new Error('La session Claude est terminée : relance « Postuler avec Claude ».');
+  // writableEnded : après « Arrêter », stdin est fermé mais le processus peut vivre encore quelques secondes
+  if (!child || !child.stdin || child.stdin.destroyed || child.stdin.writableEnded) throw new Error('La session Claude est terminée : relance « Postuler avec Claude ».');
   child.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content } }) + '\n');
   patch(run, { phase: 'working' });
   run.browser?.setStatusTitle('ApplyDesk — Claude remplit le formulaire…');
@@ -277,6 +279,7 @@ async function startClaude(run: Run, job: Job): Promise<void> {
   const prompt = await buildPrompt(job, run.session.files);
   fs.writeFileSync(path.join(runDir, 'prompt.md'), prompt, 'utf8');
   run.log = fs.createWriteStream(path.join(runDir, 'events.jsonl'));
+  run.log.on('error', () => undefined); // journal de confort : une erreur d'écriture ne doit pas faire tomber l'application
   const mcpConfig = {
     mcpServers: {
       applydesk: {
@@ -370,7 +373,9 @@ async function startClaude(run: Run, job: Job): Promise<void> {
 
 async function start(jobId: string): Promise<ApplySession> {
   const existing = runs.get(jobId);
-  if (existing?.child) {
+  // « starting » : un premier appel prépare encore la fenêtre ; un second (double clic) lancerait un deuxième claude
+  // dont la session, remplacée dans la table, ne serait plus jamais arrêtée.
+  if (existing && (existing.child || existing.session.phase === 'starting')) {
     existing.browser?.focus();
     return existing.session;
   }
@@ -404,28 +409,30 @@ async function start(jobId: string): Promise<ApplySession> {
     },
   };
   runs.set(jobId, run);
-  const reuse = existing?.browser?.alive ? existing.browser : null;
-  run.browser =
-    reuse ??
-    new ApplyBrowser(
-      job.source_url.trim(),
-      `ApplyDesk — Candidature ${job.company || job.title}`,
-      () => {
-        const r = runs.get(jobId);
-        if (!r) return;
-        r.browser = null;
-        patch(r, { window_open: false });
-        if (r.child) stop(jobId);
-      },
-      (u) => {
-        const r = runs.get(jobId);
-        if (r) patch(r, { url: u });
-      },
-    );
-  if (reuse) void reuse.navigate(job.source_url.trim());
-  // Give the page a moment before Claude reads it.
-  await new Promise((r) => setTimeout(r, 2500));
+  // Tout ce qui suit reste dans le try : une session ne doit jamais rester bloquée en « starting ».
   try {
+    const reuse = existing?.browser?.alive ? existing.browser : null;
+    run.browser =
+      reuse ??
+      new ApplyBrowser(
+        job.source_url.trim(),
+        `ApplyDesk — Candidature ${job.company || job.title}`,
+        () => {
+          const r = runs.get(jobId);
+          if (!r) return;
+          r.browser = null;
+          patch(r, { window_open: false });
+          if (r.child) stop(jobId);
+        },
+        (u) => {
+          const r = runs.get(jobId);
+          if (r) patch(r, { url: u });
+        },
+      );
+    if (reuse) void reuse.navigate(job.source_url.trim());
+    // Give the page a moment before Claude reads it.
+    await new Promise((r) => setTimeout(r, 2500));
+    if (!run.browser?.alive) throw new Error('La fenêtre de candidature a été fermée avant le démarrage.');
     await startClaude(run, job);
   } catch (e) {
     patch(run, { phase: 'error', error: (e as Error).message });
@@ -433,7 +440,7 @@ async function start(jobId: string): Promise<ApplySession> {
   return run.session;
 }
 
-function stop(jobId: string): ApplySession | null {
+function stop(jobId: string, immediate = false): ApplySession | null {
   const run = runs.get(jobId);
   if (!run) return null;
   const child = run.child;
@@ -443,9 +450,12 @@ function stop(jobId: string): ApplySession | null {
     } catch {
       /* closed */
     }
-    setTimeout(() => {
-      if (!child.killed && child.exitCode === null) child.kill('SIGTERM');
-    }, 3000);
+    const kill = () => {
+      if (!child.killed && child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
+    };
+    // À la fermeture de l'application, le délai de grâce ne s'écoulerait jamais : arrêt immédiat, sans orphelin.
+    if (immediate) kill();
+    else setTimeout(kill, 3000);
   }
   patch(run, { phase: run.session.phase === 'error' ? 'error' : 'ended' });
   return run.session;
@@ -457,7 +467,7 @@ export function startApplyFeature(win: () => BrowserWindow | null): void {
   ipcMain.handle('apply:continue', (_e, jobId: string, message: string) => {
     const run = runs.get(jobId);
     if (!run) throw new Error('Aucune candidature en cours pour cette annonce.');
-    const extra = message.trim();
+    const extra = typeof message === 'string' ? message.trim() : '';
     sendUser(
       run,
       [
@@ -473,11 +483,16 @@ export function startApplyFeature(win: () => BrowserWindow | null): void {
     stop(jobId);
     const job = getJob(jobId);
     const fresh = upsertJob({ ...job, status: 'envoye' });
+    try {
+      writeTrackingNote(getSettings(), loadState().jobs);
+    } catch {
+      /* non bloquant */
+    }
     return fresh;
   });
   ipcMain.handle('apply:show', (_e, jobId: string) => runs.get(jobId)?.browser?.focus());
   ipcMain.handle('apply:sessions', () => sessions());
   app.on('before-quit', () => {
-    for (const id of runs.keys()) stop(id);
+    for (const id of runs.keys()) stop(id, true);
   });
 }

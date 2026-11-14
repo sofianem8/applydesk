@@ -112,6 +112,7 @@ export function PostingView({
           </span>
         }
       >
+        {(editing || !posting.trim()) && (
         <div className="field" style={{ marginBottom: 12 }}>
           <label>
             <Link2 size={12} style={{ verticalAlign: -2 }} /> {posting.trim() ? 'Remplacer par l’annonce d’un lien' : 'Lien de l’annonce (au lieu de coller le texte)'}
@@ -135,8 +136,9 @@ export function PostingView({
               <Sparkles size={14} /> Lire et évaluer
             </button>
           </div>
-          <span className="help">{importing ? 'Lecture de la page en cours (jusqu’à 15 s)…' : 'ApplyDesk ouvre la page, en récupère le texte puis le met ci-dessous. Vérifie-le avant d’évaluer.'}</span>
+          <span className="help">{importing ? 'Lecture de la page en cours (jusqu’à 15 s)…' : 'Le texte de la page est repris ci-dessous. Vérifie-le avant d’évaluer.'}</span>
         </div>
+        )}
         {editing ? (
           <textarea
             className="posting"

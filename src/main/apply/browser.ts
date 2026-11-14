@@ -1,7 +1,7 @@
 // The « Postuler avec Claude » browser window and the page tools Claude drives it with.
 // The window is a normal ApplyDesk window (own persistent session, so sign-ins are kept between applications).
 // Claude never sees or types passwords, cannot click a final « submit » button and can only upload the dossier's files.
-import { BrowserWindow, type WebFrameMain } from 'electron';
+import { BrowserWindow, type Session, type WebFrameMain } from 'electron';
 
 export const APPLY_PARTITION = 'persist:applydesk-apply';
 
@@ -230,10 +230,21 @@ const PAGE_HELPER = String.raw`
 })();
 `;
 
+/**
+ * Electron accorde par défaut toutes les demandes de permission. Les sites de candidature n'ont besoin ni de la caméra,
+ * ni de la position, ni de lancer une autre application du Mac (liens à schéma externe) : ces demandes sont refusées.
+ */
+const DENIED_PERMISSIONS = new Set<string>(['media', 'geolocation', 'notifications', 'midi', 'midiSysex', 'hid', 'serial', 'usb', 'openExternal', 'clipboard-read', 'display-capture', 'idle-detection', 'fileSystem', 'window-management']);
+const restricted = new WeakSet<Session>();
+function restrictPermissions(ses: Session): void {
+  if (restricted.has(ses)) return;
+  restricted.add(ses);
+  ses.setPermissionRequestHandler((_wc, permission, callback) => callback(!DENIED_PERMISSIONS.has(permission)));
+}
+
 export class ApplyBrowser {
   readonly win: BrowserWindow;
   private frameIds = new Map<string, string>();
-  private debuggerAttached = false;
 
   constructor(url: string, title: string, onClosed: () => void, onNavigate: (url: string) => void) {
     this.win = new BrowserWindow({
@@ -243,13 +254,15 @@ export class ApplyBrowser {
       webPreferences: { partition: APPLY_PARTITION, contextIsolation: true, nodeIntegration: false, sandbox: true },
     });
     const wc = this.win.webContents;
+    restrictPermissions(wc.session);
     wc.setUserAgent(wc.userAgent.replace(/\s?Electron\/\S+/i, '').replace(/\s?applydesk\/\S+/i, ''));
     // Sign-in pop-ups (SSO) open as child windows of the same session; the page tools act on the main window only.
     wc.setWindowOpenHandler(({ url: u }) => (/^https?:/i.test(u) ? { action: 'allow', overrideBrowserWindowOptions: { width: 620, height: 760, parent: this.win } } : { action: 'deny' }));
     wc.on('did-navigate', (_e, u) => onNavigate(u));
     wc.on('did-navigate-in-page', (_e, u) => onNavigate(u));
     this.win.on('closed', onClosed);
-    void this.win.loadURL(url);
+    // une page qui redirige ou ne répond pas rejette la promesse : l'erreur se voit dans la fenêtre, pas en rejet non géré
+    void this.win.loadURL(url).catch(() => undefined);
   }
 
   get alive(): boolean {
@@ -361,15 +374,11 @@ export class ApplyBrowser {
   }
 
   async upload(ref: string, filePath: string): Promise<string> {
+    // ref vient du modèle et entre dans une requête de recherche DOM : seul le format émis par page_snapshot passe
+    if (!/^f\d+e\d+$/.test(ref)) return 'champ fichier introuvable : refaire page_snapshot';
     const wc = this.win.webContents;
-    if (!this.debuggerAttached) {
-      try {
-        wc.debugger.attach('1.3');
-      } catch {
-        /* already attached */
-      }
-      this.debuggerAttached = true;
-    }
+    // isAttached() et non un drapeau : le débogueur se détache seul (outils de développement ouverts, rendu relancé)
+    if (!wc.debugger.isAttached()) wc.debugger.attach('1.3');
     await wc.debugger.sendCommand('DOM.getDocument', { depth: -1, pierce: true });
     const search = (await wc.debugger.sendCommand('DOM.performSearch', { query: `[data-ad-ref="${ref}"]`, includeUserAgentShadowDOM: true })) as { searchId: string; resultCount: number };
     try {

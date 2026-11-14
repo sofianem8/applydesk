@@ -93,7 +93,7 @@ function run(argv) {
           const ids = f.id();
           if (ids.length) {
             const subj = f.subject(), snd = f.sender(), dates = f.dateReceived(), mids = f.messageId();
-            for (let i = 0; i < ids.length && out.length < Number(max); i++) {
+            for (let i = 0; i < ids.length; i++) {
               out.push({ mailbox: name, id: ids[i], subject: subj[i] || '', sender: snd[i] || '', date: dates[i] ? dates[i].toISOString() : '', mid: mids[i] || '' });
             }
           }
@@ -106,7 +106,9 @@ function run(argv) {
     }
   };
   walk(acct.mailboxes());
-  return JSON.stringify({ rows: out, errors: errors });
+  // la limite garde les plus récents, quel que soit l'ordre dans lequel Mail rend les dossiers et les messages
+  out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  return JSON.stringify({ rows: out.slice(0, Number(max)), errors: errors });
 }`;
   const res = await jxa<{ rows: Array<{ mailbox: string; id: number; subject: string; sender: string; date: string; mid: string }>; errors: string[] }>(script, [account, folder, since, String(MAX_PER_FOLDER), INBOX_RE, JUNK_RE]);
   // a folder Mail could not answer for (busy downloading, AppleEvent timeout): the whole account is retried next run

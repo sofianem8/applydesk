@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { CheckCircle2, ExternalLink, FolderOpen, RefreshCw, X, XCircle } from 'lucide-react';
+import { BellRing, Bot, BriefcaseBusiness, CheckCircle2, ExternalLink, FolderOpen, RefreshCw, Stethoscope, X, XCircle } from 'lucide-react';
 import type { EnvCheck, ProfileInfo, Settings } from '@shared/types';
 import { api } from '../api';
-import { Callout, Fold, formatDateTime } from './ui';
+import { Callout, cleanError, formatDateTime } from './ui';
 
-export function Modal({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode; wide?: boolean }) {
+export function Modal({ title, onClose, children, footer, wide, nav, className }: { title: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode; wide?: boolean; nav?: React.ReactNode; className?: string }) {
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -16,14 +16,21 @@ export function Modal({ title, onClose, children, footer, wide }: { title: strin
   }, [onClose]);
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`modal ${wide ? 'wide' : ''}`}>
+      <div className={`modal ${wide ? 'wide' : ''} ${className ?? ''}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head">
           <h2>{title}</h2>
-          <button className="icon-btn" onClick={onClose}>
+          <button className="icon-btn" onClick={onClose} title="Fermer (Échap)" aria-label="Fermer">
             <X size={16} />
           </button>
         </div>
-        <div className="modal-body">{children}</div>
+        {nav ? (
+          <div className="settings-layout">
+            <div className="settings-nav">{nav}</div>
+            <div className="modal-body">{children}</div>
+          </div>
+        ) : (
+          <div className="modal-body">{children}</div>
+        )}
         {footer && <div className="modal-foot">{footer}</div>}
       </div>
     </div>
@@ -36,6 +43,15 @@ const MODELS = [
   { value: 'fable', label: 'Fable (le plus avancé, si disponible)' },
 ];
 
+type SettingsSection = 'modeles' | 'poste' | 'alerte' | 'chemins' | 'env';
+const SETTINGS_SECTIONS: Array<{ id: SettingsSection; label: string; icon: React.ReactNode }> = [
+  { id: 'modeles', label: 'Claude et sources', icon: <Bot size={15} /> },
+  { id: 'poste', label: 'Poste actuel', icon: <BriefcaseBusiness size={15} /> },
+  { id: 'alerte', label: 'Alertes', icon: <BellRing size={15} /> },
+  { id: 'chemins', label: 'Dossiers et fichiers', icon: <FolderOpen size={15} /> },
+  { id: 'env', label: 'Environnement', icon: <Stethoscope size={15} /> },
+];
+
 export function SettingsModal({ settings, onSave, onClose }: { settings: Settings; onSave: (s: Settings) => Promise<void>; onClose: () => void }) {
   const [s, setS] = useState<Settings>(settings);
   const [env, setEnv] = useState<EnvCheck | null>(null);
@@ -43,6 +59,24 @@ export function SettingsModal({ settings, onSave, onClose }: { settings: Setting
   const [saving, setSaving] = useState(false);
   const [alertTest, setAlertTest] = useState<{ busy: boolean; msg: string; ok: boolean } | null>(null);
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setS((p) => ({ ...p, [k]: v }));
+  const [section, setSection] = useState<SettingsSection>(() => {
+    try {
+      const v = localStorage.getItem('applydesk.settings.section') as SettingsSection | null;
+      return v && SETTINGS_SECTIONS.some((x) => x.id === v) ? v : 'modeles';
+    } catch {
+      return 'modeles';
+    }
+  });
+  const pickSection = (id: SettingsSection) => {
+    setSection(id);
+    try {
+      localStorage.setItem('applydesk.settings.section', id);
+    } catch {
+      /* préférence non mémorisée */
+    }
+  };
+  const dirty = JSON.stringify(s) !== JSON.stringify(settings);
+  const envIssues = env ? [env.claude.ok, env.auth.logged_in, env.python.ok && env.python.docx, env.soffice.ok, env.skill].filter((ok) => !ok).length : 0;
 
   const check = async () => {
     setChecking(true);
@@ -78,7 +112,17 @@ export function SettingsModal({ settings, onSave, onClose }: { settings: Setting
   return (
     <Modal
       title="Réglages"
-      onClose={onClose}
+      className="settings"
+      onClose={() => {
+        if (!dirty || window.confirm('Fermer sans enregistrer les changements ?')) onClose();
+      }}
+      nav={SETTINGS_SECTIONS.map((x) => (
+        <button key={x.id} className={`nav-item ${section === x.id ? 'active' : ''}`} onClick={() => pickSection(x.id)}>
+          {x.icon}
+          <span>{x.label}</span>
+          {x.id === 'env' && envIssues > 0 && <span className="nav-badge">{envIssues}</span>}
+        </button>
+      ))}
       footer={
         <>
           <button className="btn" onClick={onClose}>
@@ -86,7 +130,7 @@ export function SettingsModal({ settings, onSave, onClose }: { settings: Setting
           </button>
           <button
             className="btn primary"
-            disabled={saving}
+            disabled={saving || !dirty}
             onClick={async () => {
               setSaving(true);
               try {
@@ -102,7 +146,10 @@ export function SettingsModal({ settings, onSave, onClose }: { settings: Setting
         </>
       }
     >
-      <Fold title="Environnement" foldKey="settings.environnement" first>
+      {section === 'env' && (
+        <div>
+        <h3>Environnement</h3>
+        <p className="section-lead">Ce dont ApplyDesk a besoin pour fonctionner sur ce Mac.</p>
         {env ? (
           <div className="env-grid">
             <EnvRow ok={env.claude.ok} label="Claude Code (CLI)" detail={env.claude.ok ? `${env.claude.version} — ${env.claude.path}` : 'Introuvable : installe Claude Code ou indique le chemin ci-dessous'} />
@@ -128,8 +175,12 @@ export function SettingsModal({ settings, onSave, onClose }: { settings: Setting
           <span className="muted small">« Se connecter » ouvre le Terminal : autorise dans le navigateur, puis colle le code affiché dans le Terminal et valide ; reviens ici et clique « Revérifier ».</span>
         </div>
 
-      </Fold>
-      <Fold title="Modèles" foldKey="settings.modeles">
+      </div>
+      )}
+      {section === 'modeles' && (
+        <div>
+        <h3>Claude et sources</h3>
+        <p className="section-lead">Modèles utilisés, connexion et sources lues pendant une évaluation.</p>
         <div className="grid-2">
           <div className="field">
             <label>Évaluation</label>
@@ -213,8 +264,12 @@ export function SettingsModal({ settings, onSave, onClose }: { settings: Setting
           </span>
         </label>
 
-      </Fold>
-      <Fold title="Alerte sur le téléphone et la montre" foldKey="settings.alerte">
+      </div>
+      )}
+      {section === 'alerte' && (
+        <div>
+        <h3>Alertes</h3>
+        <p className="section-lead">Être prévenu sur le téléphone et la montre.</p>
         <label className="switch field" style={{ flexDirection: 'row' }}>
           <input type="checkbox" checked={!!s.alert_enabled} onChange={(e) => set('alert_enabled', e.target.checked)} />
           <span>
@@ -285,20 +340,24 @@ export function SettingsModal({ settings, onSave, onClose }: { settings: Setting
                     await api.testAlert(s);
                     setAlertTest({ busy: false, msg: 'Alerte de test envoyée : regarde ton téléphone.', ok: true });
                   } catch (e) {
-                    setAlertTest({ busy: false, msg: String((e as Error).message).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), ok: false });
+                    setAlertTest({ busy: false, msg: cleanError(e), ok: false });
                   }
                 }}
               >
                 Envoyer une alerte de test
               </button>
-              {alertTest && <span className={alertTest.ok ? 'muted small' : 'small'} style={alertTest.ok ? undefined : { color: 'var(--danger, #c0392b)' }}>{alertTest.msg}</span>}
+              {alertTest && <span className={alertTest.ok ? 'muted small' : 'small'} style={alertTest.ok ? undefined : { color: 'var(--red)' }}>{alertTest.msg}</span>}
             </div>
             <span className="help">Une seule alerte par offre, après l’évaluation (manuelle ou par la veille).</span>
           </>
         )}
 
-      </Fold>
-      <Fold title="Poste actuel (pour la comparaison)" foldKey="settings.poste-actuel">
+      </div>
+      )}
+      {section === 'poste' && (
+        <div>
+        <h3>Poste actuel</h3>
+        <p className="section-lead">Sert de point de comparaison dans chaque évaluation.</p>
         <div className="grid-2">
           <div className="field">
             <label>Intitulé et employeur</label>
@@ -323,8 +382,12 @@ export function SettingsModal({ settings, onSave, onClose }: { settings: Setting
           <span className="help">Ce que Claude ne doit jamais surévaluer ou revendiquer. Prioritaire sur le reste de l’évaluation ; reste sur cet ordinateur.</span>
         </div>
 
-      </Fold>
-      <Fold title="Chemins" foldKey="settings.chemins">
+      </div>
+      )}
+      {section === 'chemins' && (
+        <div>
+        <h3>Dossiers et fichiers</h3>
+        <p className="section-lead">Où lire le profil et où ranger les candidatures.</p>
         {pathField('vault_path', 'Coffre Obsidian', 'Racine du coffre (sert au lien obsidian://).', 'folder')}
         {pathField('profile_path', 'Fiche profil', 'Source unique de vérité, relue à chaque évaluation.', 'file')}
         {pathField('strategy_note_path', 'Note de stratégie (salaires, où postuler)', 'Transmise à Claude pour calibrer les packages.', 'file')}
@@ -339,7 +402,8 @@ export function SettingsModal({ settings, onSave, onClose }: { settings: Setting
         {pathField('skill_path', 'Skill candidature-ats', 'Dossier contenant SKILL.md et scripts/.', 'folder')}
         {pathField('claude_path', 'Exécutable claude (facultatif)', 'Laisser vide pour le détecter via le PATH du shell.', 'file')}
         {pathField('signature_image', 'Image de signature (lettres)', 'PNG ou JPG de ta signature manuscrite, insérée entre la formule de politesse et ton nom. Vide ou introuvable = pas de signature.', 'file')}
-      </Fold>
+      </div>
+      )}
     </Modal>
   );
 }

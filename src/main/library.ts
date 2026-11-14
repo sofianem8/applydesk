@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { LibraryBook } from '@shared/types';
 
 /** Titles that are not books (Kindle exports, dictionaries, personal notes…). */
-const EXCLUDE = /instapaper|my clippings|sofiane-notes|guide d'utilisation kindle|dictionary|dictionnaire|xkcd|open bar|50 nuances|cinquante nuances|joy of sex|come as you are|make her chase|art de la séduction|proof of the honey/i;
+const EXCLUDE = /instapaper|my clippings|\b[\w.]+-notes\b|guide d'utilisation kindle|dictionary|dictionnaire|xkcd|open bar|50 nuances|cinquante nuances|joy of sex|come as you are|make her chase|art de la séduction|proof of the honey/i;
 
 function parseFrontmatter(text: string): { data: Record<string, string>; body: string } {
   const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
@@ -47,7 +47,13 @@ export function readLibrary(vaultPath: string): LibraryBook[] {
   const dir = path.join(vaultPath, 'Bibliothèque', 'Fiches de lecture');
   if (!fs.existsSync(dir)) return [];
   const books: LibraryBook[] = [];
-  for (const file of fs.readdirSync(dir)) {
+  let files: string[];
+  try {
+    files = fs.readdirSync(dir);
+  } catch {
+    return []; // dossier illisible : traité comme une bibliothèque absente, l'évaluation continue
+  }
+  for (const file of files) {
     if (!file.endsWith('.md')) continue;
     let text: string;
     try {

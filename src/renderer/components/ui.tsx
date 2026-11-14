@@ -132,3 +132,29 @@ export function formatDateTime(iso: string): string {
   const d = new Date(iso);
   return d.toLocaleString('fr-FR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
 }
+
+/** Message d'erreur lisible : sans le préfixe IPC d'Electron, première ligne seulement. */
+export function cleanError(e: unknown): string {
+  const raw = e instanceof Error ? e.message : String(e);
+  return raw.replace(/^Error invoking remote method '[^']+': (Error: )?/, '').split('\n')[0].trim() || 'Une erreur est survenue.';
+}
+
+/**
+ * État affiché pendant un traitement : une phrase simple. Les messages techniques (commandes, fichiers lus,
+ * outils internes) sont ramenés à l'étape en cours ; seules les étapes qui parlent à l'utilisateur sont gardées.
+ */
+export function simpleStatus(task: 'evaluate' | 'generate' | 'interview' | 'chat' | string, message: string, previous?: string): string {
+  const m = message.trim();
+  if (/^Recherche web/i.test(m)) return 'Recherche d’informations sur le web…';
+  if (/^Consultation/i.test(m)) return 'Lecture d’une page web…';
+  if (/^Construction du CV/i.test(m)) return 'Mise en page du CV et de la lettre…';
+  if (/^Vérification des mots-clés/i.test(m)) return 'Vérification des mots-clés…';
+  if (/^Rendu des PDF/i.test(m)) return 'Contrôle visuel des documents…';
+  if (/^(Copie des fichiers|Comparaison des deux copies)/i.test(m)) return 'Enregistrement des fichiers…';
+  if (/^(Mise en forme du résultat|Calcul du score)/i.test(m)) return 'Finalisation…';
+  if (/^(Commande|Outil|Lecture de|Écriture de|Modification de|Recherche dans|Mise à jour du plan|Chargement du skill|Démarrage)/i.test(m) || !m) {
+    if (previous && !/^Démarrage/.test(previous)) return previous;
+    return task === 'generate' ? 'Rédaction à partir de ton profil…' : task === 'interview' ? 'Préparation de la trame…' : task === 'evaluate' ? 'Analyse de l’annonce et du profil…' : 'Réflexion…';
+  }
+  return m.length > 90 ? m.slice(0, 88) + '…' : m;
+}

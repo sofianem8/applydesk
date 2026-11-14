@@ -6,6 +6,7 @@ import type { FindingKind, Settings, WatchCriteria, WatchSite } from '@shared/ty
 import { WATCH_TRIAGE_SCHEMA } from '@shared/schema';
 import { runClaude } from '../claude';
 import { resolveClaude } from '../env';
+import { localIsoDate } from './dedup';
 
 export interface TriageInput {
   id: string;
@@ -192,7 +193,7 @@ export function profileBlock(profile: string): string {
 export function buildTriagePrompt(criteria: WatchCriteria, sites: WatchSite[], items: TriageInput[], profile = '', known: KnownFinding[] = []): string {
   return fill(template(), {
     KNOWN: knownBlock(known),
-    TODAY: new Date().toISOString().slice(0, 10),
+    TODAY: localIsoDate(),
     PROFILE: profileBlock(profile),
     CRITERIA: criteriaBlock(criteria),
     SITES_NOTES: sitesBlock(sites),

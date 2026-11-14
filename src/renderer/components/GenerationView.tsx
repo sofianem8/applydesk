@@ -96,7 +96,6 @@ export function GenerationView({ job, busy, onGenerate, onJobChanged }: { job: J
 
 function GenerationResultCard({ run, isLatest }: { run: GenerationRun; isLatest: boolean }) {
   const r = run.result;
-  const [showLog, setShowLog] = useState(false);
   if (!r) {
     return (
       <Card title={`Tentative du ${formatDateTime(run.created_at)}`} icon={<FileText size={15} />}>
@@ -105,18 +104,14 @@ function GenerationResultCard({ run, isLatest }: { run: GenerationRun; isLatest:
           <pre style={{ whiteSpace: 'pre-wrap', margin: '6px 0 0', fontFamily: 'var(--mono)', fontSize: 11 }}>{run.error}</pre>
         </Callout>
         {run.log.length > 0 && (
-          <>
-            <button className="btn sm ghost" onClick={() => setShowLog(!showLog)}>
-              {showLog ? 'Masquer' : 'Afficher'} le journal ({run.log.length})
-            </button>
-            {showLog && (
-              <div className="log">
-                {run.log.map((l, i) => (
-                  <div key={i}>{l}</div>
-                ))}
-              </div>
-            )}
-          </>
+          <details className="tech" style={{ marginTop: 4 }}>
+            <summary>Détails techniques</summary>
+            <div className="log">
+              {run.log.slice(-40).map((l, i) => (
+                <div key={i}>{l}</div>
+              ))}
+            </div>
+          </details>
         )}
       </Card>
     );

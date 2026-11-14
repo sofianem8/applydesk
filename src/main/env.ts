@@ -50,7 +50,8 @@ export function which(bin: string, env = getShellEnv()): string | null {
     const p = path.join(dir, bin);
     try {
       fs.accessSync(p, fs.constants.X_OK);
-      return p;
+      // un dossier du même nom (ex. « claude/ ») est aussi « exécutable » : seul un fichier compte
+      if (fs.statSync(p).isFile()) return p;
     } catch {
       /* next */
     }

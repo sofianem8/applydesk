@@ -215,10 +215,8 @@ export function ApplyCard({ job, onJobChanged }: { job: Job; onJobChanged: (j: J
             </details>
           )}
           {session.steps.length > 0 && (
-            <details style={{ marginTop: 8 }}>
-              <summary className="small muted" style={{ cursor: 'pointer' }}>
-                Journal des actions ({session.steps.length})
-              </summary>
+            <details className="tech" style={{ marginTop: 8 }}>
+              <summary>Détails techniques</summary>
               <div className="log">
                 {session.steps.map((s, i) => (
                   <div key={i}>{s}</div>

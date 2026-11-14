@@ -1,9 +1,9 @@
-import { useMemo, useState, type CSSProperties } from 'react';
-import { BriefcaseBusiness, ChevronRight, LayoutDashboard, Mail, Plus, Radar, Search, Settings } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { BriefcaseBusiness, ChevronRight, LayoutDashboard, Mail, Plus, Radar, Search, Settings, UserRound, X } from 'lucide-react';
 import type { TaskKind } from '@shared/types';
 import type { Job, JobStatus, ProfileInfo } from '@shared/types';
 import { JOB_STATUS_LABELS } from '@shared/types';
-import { formatDate, scoreClass } from './ui';
+import { formatDate } from './ui';
 
 const GROUP_ORDER: JobStatus[] = ['nouveau', 'evalue', 'genere', 'envoye', 'entretien', 'offre', 'refus', 'abandonne'];
 
@@ -111,40 +111,78 @@ export function Sidebar({
     return [...express, ...GROUP_ORDER.filter((s) => map.has(s)).map((s) => ({ status: s as GroupKey, items: map.get(s)!.sort(byScore) }))];
   }, [jobs, q]);
 
+  const searchRef = useRef<HTMLInputElement>(null);
+  // ⌘K / ⌘F : aller à la recherche
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'f')) {
+        e.preventDefault();
+        searchRef.current?.focus();
+        searchRef.current?.select();
+      }
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, []);
+
   return (
     <aside className="sidebar">
       <div className="sidebar-drag">
         <div className="brand">
-          <BriefcaseBusiness size={15} />
+          <span className="brand-mark">
+            <BriefcaseBusiness size={13} />
+          </span>
           ApplyDesk
         </div>
       </div>
       <div className="sidebar-actions">
         <div className="search">
           <Search size={13} />
-          <input placeholder="Rechercher" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input
+            ref={searchRef}
+            placeholder="Rechercher une annonce"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                setQ('');
+                e.currentTarget.blur();
+              }
+            }}
+            spellCheck={false}
+          />
+          {q && (
+            <button className="icon-btn search-clear" onClick={() => setQ('')} title="Effacer la recherche" aria-label="Effacer la recherche">
+              <X size={13} />
+            </button>
+          )}
         </div>
-        <button className="btn primary" onClick={onNew} title="Nouvelle annonce (⌘N)">
-          <Plus size={14} />
+        <button className="btn primary" onClick={onNew} title="Nouvelle annonce (⌘N)" aria-label="Nouvelle annonce">
+          <Plus size={15} />
         </button>
       </div>
-      <div style={{ padding: '0 8px 6px' }}>
-        <button className={`job-item ${dashboardActive ? 'active' : ''}`} onClick={onDashboard} style={{ gridTemplateColumns: 'auto 1fr' }}>
-          <LayoutDashboard size={15} style={{ alignSelf: 'center' }} />
-          <span className="ji-title">Tableau de bord</span>
+      <nav className="nav">
+        <button className={`nav-item ${dashboardActive ? 'active' : ''}`} onClick={onDashboard}>
+          <LayoutDashboard size={15} />
+          <span>Tableau de bord</span>
         </button>
-        <button className={`job-item ${watchActive ? 'active' : ''}`} onClick={onWatch} style={{ gridTemplateColumns: 'auto 1fr' }}>
-          <Radar size={15} style={{ alignSelf: 'center' }} />
-          <span className="ji-title">Veille des offres</span>
+        <button className={`nav-item ${watchActive ? 'active' : ''}`} onClick={onWatch}>
+          <Radar size={15} />
+          <span>Veille des offres</span>
         </button>
-        <button className={`job-item ${mailActive ? 'active' : ''}`} onClick={onMail} style={{ gridTemplateColumns: 'auto 1fr auto' }}>
-          <Mail size={15} style={{ alignSelf: 'center' }} />
-          <span className="ji-title">Courrier des recruteurs</span>
-          {mailPending > 0 ? <span className="score-pill mid" title="Réponses à confirmer">{mailPending}</span> : <span />}
+        <button className={`nav-item ${mailActive ? 'active' : ''}`} onClick={onMail}>
+          <Mail size={15} />
+          <span>Courrier des recruteurs</span>
+          {mailPending > 0 && (
+            <span className="nav-badge" title="Réponses à confirmer">
+              {mailPending}
+            </span>
+          )}
         </button>
-      </div>
+      </nav>
+      <div className="sidebar-sep" />
       <div className="job-list">
-        {groups.length === 0 && <p className="muted small" style={{ padding: '18px 10px' }}>{jobs.length ? 'Aucune annonce ne correspond.' : 'Aucune annonce pour l’instant. Colle une offre pour commencer.'}</p>}
+        {groups.length === 0 && <p className="job-list-empty">{jobs.length ? 'Aucune annonce ne correspond à cette recherche.' : 'Aucune annonce pour l’instant. Clique sur + ou colle un lien pour commencer.'}</p>}
         {groups.map((g) => (
           <div key={g.status}>
             <button
@@ -155,38 +193,36 @@ export function Sidebar({
               aria-expanded={!collapsed.has(g.status) || searching}
               title={collapsed.has(g.status) ? 'Déplier la section' : 'Replier la section'}
             >
-              <ChevronRight size={12} className="jg-chevron" />
               <span className="jg-dot" />
               {g.status === 'express' ? 'CV express' : JOB_STATUS_LABELS[g.status]}
-              {collapsed.has(g.status) && !searching && g.items.some((j) => running[j.id]) && <span className="jg-running" title="Traitement en cours dans cette section" />}
               <span className="jg-count">{g.items.length}</span>
+              {collapsed.has(g.status) && !searching && g.items.some((j) => running[j.id]) && <span className="jg-running" title="Traitement en cours dans cette section" />}
+              <ChevronRight size={12} className="jg-chevron" />
             </button>
             {(!collapsed.has(g.status) || searching) && g.items.map((j) => {
               const ev = j.evaluations[0];
               const score = ev?.derived.overall;
               const task = running[j.id];
-              const style = score != null ? ({ '--h': scoreHue(score), '--pct': `${Math.min(100, Math.max(0, score))}%` } as CSSProperties) : undefined;
               return (
                 <button
                   key={j.id}
-                  className={`job-item ${score != null ? 'scored' : ''} ${task ? 'running' : ''} ${j.id === selectedId ? 'active' : ''}`}
+                  className={`job-item ${task ? 'running' : ''} ${j.id === selectedId ? 'active' : ''}`}
                   aria-busy={!!task}
-                  style={style}
+                  aria-current={j.id === selectedId ? 'true' : undefined}
+                  style={score != null ? ({ '--h': scoreHue(score) } as CSSProperties) : undefined}
                   onClick={() => onSelect(j.id)}
                 >
-                  <span className="ji-title">{j.title || 'Annonce sans titre'}</span>
-                  {score != null ? <span className={`score-pill ${scoreClass(score)}`}>{score}</span> : <span className="score-pill" style={{ opacity: 0.6 }}>—</span>}
-                  {task ? (
-                    <span className="ji-sub ji-running">
-                      <span className="ji-spinner" aria-hidden />
-                      {RUNNING_LABEL[task] ?? 'Traitement en cours'}…
-                    </span>
-                  ) : (
-                    <span className="ji-sub">
-                      {j.company || 'Entreprise inconnue'}{g.status === 'express' ? ` · ${JOB_STATUS_LABELS[j.status]}` : ''} · {formatDate(j.created_at)}
-                    </span>
-                  )}
-                  {(score != null || task) && <span className="ji-meter" aria-hidden />}
+                  <span className="ji-main">
+                    <span className="ji-title">{j.title || 'Annonce sans titre'}</span>
+                    {task ? (
+                      <span className="ji-sub ji-running">{RUNNING_LABEL[task] ?? 'Traitement en cours'}…</span>
+                    ) : (
+                      <span className="ji-sub">
+                        {j.company || 'Entreprise à préciser'}{g.status === 'express' ? ` · ${JOB_STATUS_LABELS[j.status]}` : ''} · {formatDate(j.created_at)}
+                      </span>
+                    )}
+                  </span>
+                  {task ? <span className="ji-spinner" aria-hidden /> : score != null ? <span className="ji-score" title={`Compatibilité : ${score} / 100`}>{score}</span> : null}
                 </button>
               );
             })}
@@ -194,11 +230,16 @@ export function Sidebar({
         ))}
       </div>
       <div className="sidebar-footer">
-        <button className="profile-chip" onClick={onProfile} title={profile?.path ?? ''}>
-          <span className="avatar">SM</span>
-          <span>{profile?.exists ? `Fiche du ${profile.mtime ? formatDate(profile.mtime) : '?'}` : 'Fiche profil introuvable'}</span>
+        <button className={`profile-chip ${profile && !profile.exists ? 'missing' : ''}`} onClick={onProfile} title="Mon profil : fiche, documents et questions">
+          <span className="avatar">
+            <UserRound size={15} />
+          </span>
+          <span className="pc-text">
+            <span className="pc-title">Mon profil</span>
+            <span className="pc-sub">{!profile ? 'Chargement…' : profile.exists ? `Mis à jour le ${profile.mtime ? formatDate(profile.mtime) : '?'}` : 'À configurer'}</span>
+          </span>
         </button>
-        <button className="icon-btn" onClick={onSettings} title="Réglages (⌘,)">
+        <button className="icon-btn" onClick={onSettings} title="Réglages (⌘,)" aria-label="Réglages">
           <Settings size={16} />
         </button>
       </div>

@@ -40,7 +40,12 @@ export const GENERATION_ALLOWED_TOOLS = [
 
 export function cancelJob(id: string): void {
   const child = running.get(id);
-  if (child && !child.killed) child.kill('SIGTERM');
+  if (!child || child.killed) return;
+  child.kill('SIGTERM');
+  // Si le CLI ignore SIGTERM, l'arrêt est forcé après quelques secondes.
+  setTimeout(() => {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+  }, 5000).unref();
 }
 
 /** The « Questions » tab runs apart from evaluation / generation / interview, so a question can be asked while they run. */
@@ -218,8 +223,9 @@ export async function generateDocuments(
   win: BrowserWindow | null,
   id: string,
   lang: 'fr' | 'en',
-  options: GenerateOptions = {},
+  optionsIn: GenerateOptions = {},
 ): Promise<Job> {
+  const options: GenerateOptions = optionsIn ?? {};
   const settings = getSettings();
   const job = getJob(id);
   if (!job.posting.trim()) throw new Error('Colle d’abord le texte de l’annonce.');
@@ -369,9 +375,13 @@ export async function generateDocuments(
     const err = e as ClaudeError;
     genRun.error = err.message + (err.details ? `\n${err.details}` : '');
     genRun.duration_ms = Date.now() - started;
-    const fresh = getJob(id);
-    fresh.generations.unshift(genRun);
-    upsertJob(fresh);
+    try {
+      const fresh = getJob(id);
+      fresh.generations.unshift(genRun);
+      upsertJob(fresh);
+    } catch {
+      /* annonce supprimée pendant la génération : rien à enregistrer, l'erreur d'origine est conservée */
+    }
     emit(win, { type: 'error', jobId: id, task: 'generate', message: genRun.error });
     throw err;
   } finally {
@@ -382,6 +392,7 @@ export async function generateDocuments(
 
 /** Prepares an interview: pitch, probable questions with suggested answers, gap handling, questions to ask. One call, no tools. */
 export async function prepareInterview(win: BrowserWindow | null, id: string, lang: 'fr' | 'en', notes: string): Promise<Job> {
+  const notesText = typeof notes === 'string' ? notes.trim() : '';
   const settings = getSettings();
   const job = getJob(id);
   if (!job.posting.trim()) throw new Error('Colle d’abord le texte de l’annonce.');
@@ -412,7 +423,7 @@ export async function prepareInterview(win: BrowserWindow | null, id: string, la
     PROJECTS_SELECTED: projects.length ? projects.map((p) => `- ${p.name} (${p.kind}, ${p.confidentiality}) : ${p.proof_line}${p.to_verify ? ` [à vérifier : ${p.to_verify}]` : ''}`).join('\n') : '(aucun projet retenu)',
     READING_SELECTED: reading.length ? reading.map((r) => `- « ${r.title} » — ${r.author} (${r.status}) : ${r.cv_line}`).join('\n') : '(aucune lecture retenue)',
     USER_NOTES: userNotesBlock(job),
-    INTERVIEW_NOTES: notes.trim() || '(rien de précisé : format inconnu)',
+    INTERVIEW_NOTES: notesText || '(rien de précisé : format inconnu)',
   });
   const runDir = path.join(runsDir(), `interview-${id}-${Date.now()}`);
   fs.mkdirSync(runDir, { recursive: true });
@@ -441,7 +452,7 @@ export async function prepareInterview(win: BrowserWindow | null, id: string, la
       model: settings.model_eval,
       duration_ms: res.duration_ms || Date.now() - started,
       cost_usd: res.cost_usd,
-      notes: notes.trim(),
+      notes: notesText,
       prep: res.output,
       vault_note_path: null,
     };
@@ -469,10 +480,11 @@ const CHAT_HISTORY_MESSAGES = 16;
 const CHAT_HISTORY_CHARS = 2500;
 
 /** One question about a job, answered with the posting, the profile, the evaluation and the conversation so far. */
-export async function askJob(win: BrowserWindow | null, id: string, question: string, options: { web: boolean }): Promise<Job> {
+export async function askJob(win: BrowserWindow | null, id: string, question: string, opts: { web: boolean }): Promise<Job> {
+  const options = { web: !!opts?.web };
   const settings = getSettings();
   const job = getJob(id);
-  const q = question.trim();
+  const q = typeof question === 'string' ? question.trim() : '';
   if (!q) throw new Error('Écris d’abord ta question.');
   const key = chatKey(id);
   if (running.has(key)) throw new Error('Une question est déjà en cours pour cette annonce.');

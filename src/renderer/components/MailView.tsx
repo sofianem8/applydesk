@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
-import { ArrowRight, Check, ChevronDown, ChevronRight, ExternalLink, FileText, Inbox, LogIn, Mail, RefreshCw, ScrollText, ShieldAlert, Trash2, Undo2, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowRight, Check, ChevronDown, ChevronRight, ExternalLink, FileText, Inbox, LogIn, Mail, RefreshCw, ShieldAlert, SlidersHorizontal, Trash2, Undo2, X, Zap } from 'lucide-react';
 import type { AppleMailAccount, ExpressState, Job, JobStatus, MailMatch, MailRunSummary, MailSettingsPatch, MailState } from '@shared/types';
 import { JOB_STATUS_LABELS, MAIL_KIND_LABELS } from '@shared/types';
 import { api } from '../api';
@@ -179,6 +179,9 @@ function SetupGuide() {
   );
 }
 
+type MailTab = 'reponses' | 'express' | 'boites';
+const MAIL_TAB_KEY = 'applydesk.mail.tab';
+
 export function MailView({ initial, express, jobs, onOpenJob, onJobsChanged }: { initial: MailState; express: ExpressState; jobs: Job[]; onOpenJob: (id: string) => void; onJobsChanged: () => void }) {
   const [state, setState] = useState<MailState>(initial);
   const [busy, setBusy] = useState<'run' | 'connect' | null>(null);
@@ -188,7 +191,22 @@ export function MailView({ initial, express, jobs, onOpenJob, onJobsChanged }: {
   const [msOpen, setMsOpen] = useState(!!initial.client_id);
   const [appleAccounts, setAppleAccounts] = useState<AppleMailAccount[] | null>(null);
   const [appleBusy, setAppleBusy] = useState(false);
-  const [logOpen, setLogOpen] = useState(false);
+  const [tab, setTab] = useState<MailTab>(() => {
+    try {
+      const v = localStorage.getItem(MAIL_TAB_KEY) as MailTab | null;
+      return v === 'express' || v === 'boites' ? v : 'reponses';
+    } catch {
+      return 'reponses';
+    }
+  });
+  const pickTab = (t: MailTab) => {
+    setTab(t);
+    try {
+      localStorage.setItem(MAIL_TAB_KEY, t);
+    } catch {
+      /* préférence non mémorisée */
+    }
+  };
   const [showDone, setShowDone] = useState(20);
   const timer = useRef<number | null>(null);
   const jobsChanged = useRef(onJobsChanged);
@@ -390,81 +408,103 @@ export function MailView({ initial, express, jobs, onOpenJob, onJobsChanged }: {
   return (
     <main className="main">
       <div className="main-drag">
-        <div className="row" style={{ minWidth: 0, flex: 1, WebkitAppRegion: 'drag' } as CSSProperties}>
+        <div className="view-title">
           <Mail size={16} />
-          <strong style={{ whiteSpace: 'nowrap' }}>Courrier des recruteurs</strong>
-          <span className="muted small" style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {state.last_run_at ? `Dernière vérification : ${formatDateTime(state.last_run_at)}` : 'Aucune vérification pour l’instant'}
-            {activeAccounts ? ` · ${activeAccounts} boîte(s) · réception et indésirables` : ''}
-            {state.enabled && state.last_run_at && ready ? ` · toutes les ${state.interval_minutes} min` : ''}
-          </span>
+          Courrier des recruteurs
         </div>
-        <div className="row" style={{ flex: 'none' }}>
-          {message && (
-            <span className="small" style={{ color: message.error ? 'var(--red)' : 'var(--text-2)', maxWidth: 420, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={message.text}>
-              {message.text}
-            </span>
-          )}
-          <button className="btn sm primary" disabled={running || !ready} onClick={() => void run()} title={ready ? 'Lit les nouveaux messages, repère les réponses aux candidatures et met les statuts à jour' : 'Ajoute d’abord une boîte mail'}>
-            {running ? <span className="spinner" style={{ width: 12, height: 12 }} /> : <RefreshCw size={12} />} {running ? 'Vérification en cours…' : 'Vérifier maintenant'}
+        <div className="tabs" role="tablist">
+          <button role="tab" aria-selected={tab === 'reponses'} className={`tab ${tab === 'reponses' ? 'active' : ''}`} onClick={() => pickTab('reponses')}>
+            <Inbox size={14} /> Réponses {pending.length > 0 && <span className="tab-count">{pending.length}</span>}
+          </button>
+          <button role="tab" aria-selected={tab === 'express'} className={`tab ${tab === 'express' ? 'active' : ''}`} onClick={() => pickTab('express')}>
+            <Zap size={14} /> CV express
+          </button>
+          <button role="tab" aria-selected={tab === 'boites'} className={`tab ${tab === 'boites' ? 'active' : ''}`} onClick={() => pickTab('boites')}>
+            <SlidersHorizontal size={14} /> Boîtes mail
           </button>
         </div>
+        <span className={`view-status ${message?.error ? 'error' : ''}`} title={message?.text}>
+          {message?.text ?? ''}
+        </span>
+        <button className="btn sm primary" disabled={running || !ready} onClick={() => void run()} title={ready ? 'Lit les nouveaux messages, repère les réponses aux candidatures et met les statuts à jour' : 'Ajoute d’abord une boîte mail'}>
+          {running ? <span className="spinner" style={{ width: 12, height: 12 }} /> : <RefreshCw size={12} />} {running ? 'Vérification…' : 'Vérifier maintenant'}
+        </button>
       </div>
       <div className="content">
         <div className="content-inner">
-          {!ready && accountsCard}
-          {ready && !state.last_run_at && (
-            <Callout kind="info">
-              Lance une première vérification : elle lit les {state.lookback_days} derniers jours (réception et indésirables). Seuls les messages qui ressemblent à une réponse de recruteur sont envoyés à Claude pour être classés.
-            </Callout>
-          )}
-          {ready && <ExpressCard initial={express} onOpenJob={onOpenJob} onError={(m) => say(m, true)} />}
-          <Card title={`À confirmer${pending.length ? ` (${pending.length})` : ''}`} icon={<Check size={15} />}>
-            {pending.length === 0 ? (
-              <p className="muted small" style={{ padding: '6px 0' }}>Rien à confirmer. Les réponses dont la candidature n’est pas identifiée, ou dont le sens est incertain, apparaîtront ici.</p>
-            ) : (
-              pending.map((m) => <PendingRow key={m.id} m={m} jobs={sortedJobs} onApply={(jobId, status) => void apply(m.id, jobId, status)} onDismiss={() => void dismiss(m.id)} onOpenJob={onOpenJob} />)
-            )}
-          </Card>
-          <Card title="Réponses reçues" icon={<Mail size={15} />}>
-            {done.length === 0 ? (
-              <p className="muted small" style={{ padding: '6px 0' }}>Les réponses repérées dans tes boîtes apparaîtront ici, avec le changement de statut appliqué.</p>
-            ) : (
-              <>
-                {done.slice(0, showDone).map((m) => (
-                  <DoneRow key={m.id} m={m} job={jobs.find((j) => j.id === m.job_id)} onUndo={() => void undo(m.id)} onDismiss={() => void dismiss(m.id)} onOpenJob={onOpenJob} />
-                ))}
-                {done.length > showDone && (
-                  <button className="btn sm ghost" onClick={() => setShowDone((n) => n + 20)}>
-                    Afficher plus ({done.length - showDone})
-                  </button>
-                )}
-              </>
-            )}
-          </Card>
-          {ready && accountsCard}
-          <Card
-            title="Journal"
-            className={logOpen ? undefined : 'collapsed'}
-            icon={<ScrollText size={15} />}
-            actions={
-              <button type="button" className="btn sm ghost" onClick={() => setLogOpen((v) => !v)} aria-expanded={logOpen}>
-                {state.log.length ? `${state.log.length} ligne(s) · ` : ''}
-                {logOpen ? 'Masquer' : 'Afficher'} {logOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-              </button>
-            }
-          >
-            {logOpen &&
-              (state.log.length === 0 ? (
-                <p className="muted small" style={{ padding: '8px 0' }}>Le journal des vérifications apparaîtra ici.</p>
-              ) : (
-                <div className="log" style={{ maxHeight: 320, marginTop: 0 }}>
-                  {state.log.map((l, i) => (
-                    <div key={i}>{l}</div>
-                  ))}
+          <p className="view-meta">
+            {state.last_run_at ? `Dernière vérification le ${formatDateTime(state.last_run_at)}` : 'Aucune vérification pour l’instant'}
+            {activeAccounts ? ` · ${activeAccounts} boîte${activeAccounts > 1 ? 's' : ''} (réception et indésirables)` : ''}
+            {state.enabled && state.last_run_at && ready ? ` · toutes les ${state.interval_minutes} min` : ''}
+          </p>
+          {tab === 'reponses' && (
+            <>
+              {!ready && (
+                <div className="empty" style={{ height: 'auto', padding: '70px 0' }}>
+                  <div className="inner">
+                    <h2>Aucune boîte mail surveillée</h2>
+                    <p>Indique tes adresses : ApplyDesk repère les réponses des recruteurs et met à jour le statut de tes candidatures. Lecture seule, rien n’est envoyé ni supprimé.</p>
+                    <button className="btn primary" style={{ marginTop: 16 }} onClick={() => pickTab('boites')}>
+                      <Inbox size={14} /> Ajouter une boîte mail
+                    </button>
+                  </div>
                 </div>
-              ))}
-          </Card>
+              )}
+              {ready && !state.last_run_at && (
+                <Callout kind="info">
+                  Lance une première vérification : elle lit les {state.lookback_days} derniers jours. Seuls les messages qui ressemblent à une réponse de recruteur sont analysés.
+                </Callout>
+              )}
+              {ready && (
+                <>
+                  {pending.length > 0 && (
+                    <Card title={`À confirmer (${pending.length})`} icon={<Check size={15} />} hint="Candidature non identifiée ou sens incertain">
+                      {pending.map((m) => (
+                        <PendingRow key={m.id} m={m} jobs={sortedJobs} onApply={(jobId, status) => void apply(m.id, jobId, status)} onDismiss={() => void dismiss(m.id)} onOpenJob={onOpenJob} />
+                      ))}
+                    </Card>
+                  )}
+                  <Card title="Réponses reçues" icon={<Mail size={15} />}>
+                    {done.length === 0 ? (
+                      <p className="muted small" style={{ padding: '6px 0' }}>Les réponses repérées dans tes boîtes apparaîtront ici, avec le changement de statut appliqué.</p>
+                    ) : (
+                      <>
+                        {done.slice(0, showDone).map((m) => (
+                          <DoneRow key={m.id} m={m} job={jobs.find((j) => j.id === m.job_id)} onUndo={() => void undo(m.id)} onDismiss={() => void dismiss(m.id)} onOpenJob={onOpenJob} />
+                        ))}
+                        {done.length > showDone && (
+                          <button className="btn sm ghost" onClick={() => setShowDone((n) => n + 20)}>
+                            Afficher plus ({done.length - showDone})
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </Card>
+                </>
+              )}
+            </>
+          )}
+          {tab === 'express' &&
+            (ready ? (
+              <ExpressCard initial={express} onOpenJob={onOpenJob} onError={(m) => say(m, true)} />
+            ) : (
+              <Callout kind="info">Le CV express lit les mémos que tu t’envoies : ajoute d’abord une boîte mail dans l’onglet « Boîtes mail ».</Callout>
+            ))}
+          {tab === 'boites' && (
+            <>
+              {accountsCard}
+              {state.log.length > 0 && (
+                <details className="tech">
+                  <summary>Journal technique ({state.log.length} lignes)</summary>
+                  <div className="log" style={{ maxHeight: 320 }}>
+                    {state.log.map((l, i) => (
+                      <div key={i}>{l}</div>
+                    ))}
+                  </div>
+                </details>
+              )}
+            </>
+          )}
         </div>
       </div>
     </main>

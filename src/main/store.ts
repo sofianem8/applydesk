@@ -153,10 +153,21 @@ export function loadState(): AppState {
         log: Array.isArray(parsed.express?.log) ? parsed.express!.log : [],
         running: false,
       },
-      settings: { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) },
+      settings: normaliseSettings(parsed.settings),
       jobs: Array.isArray(parsed.jobs) ? (parsed.jobs as Job[]).map((j) => ({ ...j, reading_selected: Array.isArray(j.reading_selected) ? j.reading_selected : [], projects_selected: Array.isArray(j.projects_selected) ? j.projects_selected : [], interviews: Array.isArray(j.interviews) ? j.interviews : [], answers: Array.isArray(j.answers) ? j.answers : [], chat: Array.isArray(j.chat) ? j.chat : [], status_history: Array.isArray(j.status_history) ? j.status_history : inferHistory(j) })) : [],
     };
-  } catch {
+  } catch (e) {
+    // Fichier présent mais illisible (JSON tronqué, forme inattendue) : il est mis de côté avant de repartir à vide,
+    // sinon le premier enregistrement écraserait toutes les annonces sans retour possible.
+    if ((e as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+      try {
+        const p = storePath();
+        if (fs.existsSync(p)) fs.copyFileSync(p, path.join(path.dirname(p), `store.illisible-${Date.now()}.json`));
+      } catch {
+        /* la copie de secours est un filet, jamais un blocage */
+      }
+      console.error('store.json illisible, copie de secours créée :', e);
+    }
     state = { settings: { ...DEFAULT_SETTINGS }, jobs: [], watch: JSON.parse(JSON.stringify(DEFAULT_WATCH)) as WatchState, mail: JSON.parse(JSON.stringify(DEFAULT_MAIL)) as MailState, express: JSON.parse(JSON.stringify(DEFAULT_EXPRESS)) as ExpressState };
   }
   // findings linked by hand before this sync existed may still read « Nouvelle » although their job was evaluated
@@ -187,6 +198,13 @@ function syncFindingsWithJob(w: WatchState, job: Job): boolean {
   return changed;
 }
 
+/** Réglages complets : valeurs par défaut pour les clés absentes, liste des sources de profil toujours présente. */
+function normaliseSettings(s: Partial<Settings> | null | undefined): Settings {
+  const merged = { ...DEFAULT_SETTINGS, ...(s && typeof s === 'object' ? s : {}) };
+  if (!Array.isArray(merged.profile_sources)) merged.profile_sources = [];
+  return merged;
+}
+
 export function saveState(): void {
   if (!state) return;
   const p = storePath();
@@ -202,7 +220,7 @@ export function getSettings(): Settings {
 
 export function setSettings(s: Settings): Settings {
   const st = loadState();
-  st.settings = { ...DEFAULT_SETTINGS, ...s };
+  st.settings = normaliseSettings(s);
   saveState();
   return st.settings;
 }

@@ -16,6 +16,7 @@ import { detailsFor, type DetailsInput } from './details';
 const LOG_MAX = 100;
 const SCHEDULER_TICK_MS = 60 * 1000;
 const FIRST_RUN_DELAY_MS = 3 * 60 * 1000;
+const FAILURE_BACKOFF_MS = 15 * 60 * 1000;
 const MIN_POSTING_CHARS = 120;
 const AUTO_MAX_AGE_DAYS = 30;
 const OLD_POSTING_SUFFIX = ' (ancienne offre : évaluer à la main)';
@@ -143,7 +144,8 @@ async function checkSite(site: WatchSite, summary: WatchRunSummary, toTriage: Ar
   try {
     const { items, challenge } = await fetchListing(site);
     if (challenge) {
-      patchSite(site.id, { last_checked_at: new Date().toISOString(), last_error: CHALLENGE_MESSAGE, last_count: 0 });
+      // un site jamais indexé garde last_checked_at à null : sa première lecture réussie reste une « première indexation »
+      patchSite(site.id, { last_checked_at: site.last_checked_at === null ? null : new Date().toISOString(), last_error: CHALLENGE_MESSAGE, last_count: 0 });
       addLog(`${site.name} : vérification anti-robot, à ouvrir manuellement (« Ouvrir dans l’app »)`);
       summary.errors.push(`${site.name} : ${CHALLENGE_MESSAGE}`);
       return;
@@ -216,7 +218,8 @@ async function checkSite(site: WatchSite, summary: WatchRunSummary, toTriage: Ar
     addLog(`${site.name} : ${items.length} offre(s), ${fresh.length - dupCount} nouvelle(s)${excludedCount ? `, ${excludedCount} exclue(s) par mot-clé` : ''}${dupNote}`);
   } catch (e) {
     const msg = errMsg(e);
-    patchSite(site.id, { last_checked_at: new Date().toISOString(), last_error: msg });
+    // même règle : un échec ne compte pas comme première indexation (sinon tout l'existant passerait pour nouveau)
+    patchSite(site.id, { last_checked_at: site.last_checked_at === null ? null : new Date().toISOString(), last_error: msg });
     addLog(`${site.name} : erreur — ${msg}`);
     summary.errors.push(`${site.name} : ${msg}`);
   }
@@ -255,12 +258,12 @@ async function triageNew(toTriage: Array<{ finding: WatchFinding; site: WatchSit
       if (d.duplicate_of && d.duplicate_of !== f.id) {
         dups++;
         extraSources.set(d.duplicate_of, [...(extraSources.get(d.duplicate_of) ?? []), { site_id: f.site_id, url: f.url }]);
-        return { ...f, decision: 'no_match', decision_reason: d.reason || 'doublon', duplicate_of: d.duplicate_of, fit: d.fit, match_basis: 'aucun', status: 'ignored' };
+        return { ...f, decision: 'no_match', decision_reason: d.reason || 'doublon', duplicate_of: d.duplicate_of, fit: d.fit, match_basis: 'aucun', status: f.job_id ? f.status : 'ignored' };
       }
       if (d.deferred) {
         // keyword rule without a hit: not ruled out, Claude will judge it against the profile on the next run
         deferred++;
-        return { ...f, decision: 'unknown', decision_reason: d.reason, status: 'new' };
+        return { ...f, decision: 'unknown', decision_reason: d.reason, status: f.job_id ? f.status : 'new' };
       }
       const kind = mergeKind(f.kind, d.kind);
       const eventDate = d.event_date || f.event_date || null;
@@ -279,7 +282,8 @@ async function triageNew(toTriage: Array<{ finding: WatchFinding; site: WatchSit
         fit: d.fit,
         match_basis: match ? d.match_basis : 'aucun',
         // an event is never evaluated as a posting: it waits for the user
-        status: match ? (st.criteria.auto_evaluate && !old && !f.backlog && kind !== 'evenement' ? 'queued' : 'new') : 'ignored',
+        // une annonce créée à la main pendant le tri garde son statut (jamais remise dans la file automatique)
+        status: f.job_id ? f.status : match ? (st.criteria.auto_evaluate && !old && !f.backlog && kind !== 'evenement' ? 'queued' : 'new') : 'ignored',
         kind,
         deadline: f.deadline || d.deadline || null,
         ...(eventDate ? { event_date: eventDate } : {}),
@@ -484,9 +488,14 @@ function autoAllowed(): boolean {
   return ok;
 }
 
+/** En file sans annonce, ou laissée en file par une indisponibilité de Claude (son annonce existe déjà et sera réutilisée). */
+function stillQueued(f: WatchFinding): boolean {
+  return f.status === 'queued' && (!f.job_id || (!!f.error && isUnavailableError(f.error)));
+}
+
 async function processQueued(summary: WatchRunSummary): Promise<void> {
   const queued = getWatch()
-    .findings.filter((f) => f.status === 'queued' && f.decision === 'match' && !f.job_id && f.kind !== 'evenement')
+    .findings.filter((f) => stillQueued(f) && f.decision === 'match' && f.kind !== 'evenement')
     // the daily cap goes to the best fits with the profile first, then the oldest
     .sort((a, b) => (b.fit ?? -1) - (a.fit ?? -1) || a.first_seen_at.localeCompare(b.first_seen_at));
   if (!queued.length) return;
@@ -501,7 +510,22 @@ async function processQueued(summary: WatchRunSummary): Promise<void> {
       break;
     }
     const q = getWatch().findings.find((f) => f.id === snapshotItem.id);
-    if (!q || q.status !== 'queued' || q.job_id) continue;
+    if (!q || !stillQueued(q)) continue;
+    // annonce déjà créée lors d'un passage où Claude était indisponible : on la reprend au lieu d'en créer une autre
+    let existing: Job | null = null;
+    if (q.job_id) {
+      try {
+        existing = getJob(q.job_id);
+      } catch {
+        // annonce supprimée entre-temps par l'utilisateur : la correspondance lui est rendue
+        patchFinding(q.id, { status: 'new', job_id: null, error: null });
+        continue;
+      }
+      if (existing.evaluations.length) {
+        patchFinding(q.id, { status: existing.generations.length ? 'generated' : 'evaluated', error: null });
+        continue;
+      }
+    }
     if (!recentEnough(q.posted_at)) {
       // the cap is for fresh postings: an old one (> 30 days) is left to the user
       patchFinding(q.id, { status: 'new', decision_reason: q.decision_reason.endsWith(OLD_POSTING_SUFFIX) ? q.decision_reason : q.decision_reason + OLD_POSTING_SUFFIX });
@@ -515,15 +539,20 @@ async function processQueued(summary: WatchRunSummary): Promise<void> {
     const state = getWatch();
     const site = state.sites.find((s) => s.id === q.site_id);
     const criteria = state.criteria;
-    let jobId: string | null = null;
+    let jobId: string | null = existing?.id ?? null;
     let counted = false;
+    let claudeStage = false;
     try {
-      addLog(`Lecture de l’annonce : ${q.title}`);
-      const posting = await fetchPostingText(site, q);
-      const job = upsertJob(buildJob(site, q, posting));
-      jobId = job.id;
+      let job = existing;
+      if (!job) {
+        addLog(`Lecture de l’annonce : ${q.title}`);
+        const posting = await fetchPostingText(site, q);
+        job = upsertJob(buildJob(site, q, posting));
+        jobId = job.id;
+      }
       patchFinding(q.id, { job_id: job.id, error: null });
       addLog(`Évaluation automatique : ${q.title} — ${job.company}`);
+      claudeStage = true;
       const evaluated = await evaluateJob(currentWin, job.id);
       // the daily slot is consumed only by a successful evaluation
       mutate((w) => {
@@ -556,7 +585,8 @@ async function processQueued(summary: WatchRunSummary): Promise<void> {
     } catch (e) {
       const msg = errMsg(e);
       if (msg === CHALLENGE_MESSAGE && site) patchSite(site.id, { last_error: CHALLENGE_MESSAGE });
-      if (!counted && isUnavailableError(msg)) {
+      // seulement pendant l'appel à Claude : « Texte de l'annonce introuvable » (page illisible) n'est pas une panne de Claude
+      if (claudeStage && !counted && isUnavailableError(msg)) {
         // Claude cannot answer (no credit, not logged in, binary missing): keep the finding queued for a
         // later run instead of burning the daily cap on failures, and stop here for this run.
         patchFinding(q.id, { status: 'queued', error: msg, job_id: jobId });
@@ -670,9 +700,19 @@ export async function createJobFromFinding(win: BrowserWindow | null, findingId:
     if (msg === CHALLENGE_MESSAGE && site) patchSite(site.id, { last_error: CHALLENGE_MESSAGE });
     throw new Error(`Impossible de lire l’annonce : ${msg}`);
   }
+  // double clic ou passage automatique pendant la lecture de la page : l'annonce créée entre-temps est rendue
+  const linked = getWatch().findings.find((f) => f.id === findingId)?.job_id;
+  if (linked && linked !== finding.job_id) {
+    try {
+      return getJob(linked);
+    } catch {
+      /* supprimée : on en crée une */
+    }
+  }
   const job = upsertJob(buildJob(site, finding, posting));
   // a manually linked finding keeps its status ('queued' is reserved for the automatic path); 'error' is cleared
-  patchFinding(findingId, { job_id: job.id, error: null, status: finding.status === 'error' ? 'new' : finding.status });
+  const current = getWatch().findings.find((f) => f.id === findingId)?.status ?? finding.status;
+  patchFinding(findingId, { job_id: job.id, error: null, status: current === 'error' ? 'new' : current });
   addLog(`Annonce créée à la main : ${finding.title}`);
   return job;
 }
@@ -770,9 +810,12 @@ export function startWatchScheduler(getWin: () => BrowserWindow | null): void {
   });
   const launchedAt = Date.now();
   let lastReminderCheck = 0;
+  let lastFailureAt = 0;
   const tick = async () => {
     try {
       if (running) return;
+      // après un échec, pas de nouvel essai chaque minute (last_run_at n'a pas bougé)
+      if (Date.now() - lastFailureAt < FAILURE_BACKOFF_MS) return;
       if (Date.now() - lastReminderCheck > 3600 * 1000) {
         lastReminderCheck = Date.now();
         deadlineReminders();
@@ -781,6 +824,7 @@ export function startWatchScheduler(getWin: () => BrowserWindow | null): void {
       if (!dueNow(w, launchedAt)) return;
       await runWatch(getWin());
     } catch (e) {
+      lastFailureAt = Date.now();
       try {
         addLog(`Vérification automatique en échec : ${errMsg(e)}`);
       } catch {

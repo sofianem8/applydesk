@@ -8,7 +8,7 @@ import type { FindingKind, Settings } from '@shared/types';
 import { WATCH_DETAILS_SCHEMA } from '@shared/schema';
 import { runClaude } from '../claude';
 import { resolveClaude } from '../env';
-import { extractDeadline, extractReference } from './dedup';
+import { extractDeadline, extractReference, localIsoDate } from './dedup';
 import { fill, isoDate, isUnavailableError, parseKind } from './triage';
 
 export interface DetailsInput {
@@ -86,7 +86,7 @@ export async function detailsFor(settings: Settings, inputs: DetailsInput[], run
   if (!claudePath) return out;
   for (let start = 0; start < inputs.length; start += DETAILS_BATCH) {
     const batch = inputs.slice(start, start + DETAILS_BATCH);
-    const prompt = fill(template(), { TODAY: new Date().toISOString().slice(0, 10), POSTINGS: postingsBlock(batch) });
+    const prompt = fill(template(), { TODAY: localIsoDate(), POSTINGS: postingsBlock(batch) });
     try {
       fs.mkdirSync(runDir, { recursive: true });
       fs.writeFileSync(path.join(runDir, `details-prompt-${start / DETAILS_BATCH + 1}.md`), prompt, 'utf8');

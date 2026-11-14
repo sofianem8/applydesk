@@ -77,6 +77,11 @@ export function extractDeadline(text: string): string | null {
   return null;
 }
 
+/** Date du jour en heure locale, AAAA-MM-JJ (toISOString donne le jour UTC : la veille entre minuit et 1 h ou 2 h). */
+export function localIsoDate(now = new Date()): string {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
 /** Whole days from today (local) to an ISO date; negative when past. */
 export function daysUntil(isoDate: string | null | undefined, now = new Date()): number | null {
   if (!isoDate || !/^\d{4}-\d{2}-\d{2}/.test(isoDate)) return null;

@@ -165,12 +165,12 @@ def main(argv: list[str]) -> int:
     if not os.path.isfile(path):
         fail(4, f"Fichier introuvable : {path}")
     ext = os.path.splitext(path)[1].lower()
-    if ext == ".docx":
-        text = docx_to_markdown(path)
-    elif ext == ".pdf":
-        text = pdf_to_text(path)
-    elif ext == ".rtf":
-        text = rtf_to_text(path)
+    if ext in (".docx", ".pdf", ".rtf"):
+        # Un fichier corrompu ou protégé lève une exception du module de lecture : message court plutôt qu'une trace Python.
+        try:
+            text = {".docx": docx_to_markdown, ".pdf": pdf_to_text, ".rtf": rtf_to_text}[ext](path)
+        except Exception as e:  # noqa: BLE001
+            fail(5, f"Impossible de lire {os.path.basename(path)} (fichier corrompu ou protégé ?) : {e}")
     elif ext in (".txt", ".md", ".markdown"):
         with open(path, "rb") as fh:
             raw = fh.read()

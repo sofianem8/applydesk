@@ -16,7 +16,7 @@
     "watch:main": "npm run build:main -- --watch",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "dist": "npm run build && electron-builder --mac --dir",
-    "dist:dmg": "npm run build && electron-builder --mac",
+    "dist:dmg": "npm run build && electron-builder --mac dmg",
     "build:prompts": "mkdir -p dist/main/prompts && cp src/main/prompts/*.md dist/main/prompts/"
   },
   "devDependencies": {
