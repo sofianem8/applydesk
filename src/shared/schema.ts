@@ -137,10 +137,26 @@ export const EVALUATION_SCHEMA = {
     comparison: {
       type: 'object',
       additionalProperties: false,
-      required: ['current_job_label', 'criteria', 'trajectory', 'exits_if_join', 'exits_if_stay', 'pros', 'cons',
-        'prestige', 'ai_exposure', 'verdict'],
+      required: ['current_job_label', 'decision', 'criteria', 'trajectory', 'exits_if_join', 'exits_if_stay', 'pros', 'cons',
+        'ai_exposure', 'verdict'],
       properties: {
         current_job_label: str,
+        decision: {
+          type: 'array',
+          minItems: 3,
+          maxItems: 3,
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['key', 'label', 'offer', 'current', 'advantage', 'comment'],
+            properties: {
+              key: { type: 'string', enum: ['salaire', 'progression', 'contenu_technique'] },
+              label: str, offer: str, current: str,
+              advantage: { type: 'string', enum: ['offer', 'current', 'equal'] },
+              comment: str,
+            },
+          },
+        },
         criteria: {
           type: 'array',
           minItems: 5,
@@ -168,10 +184,6 @@ export const EVALUATION_SCHEMA = {
         exits_if_stay: strList,
         pros: strList,
         cons: strList,
-        prestige: {
-          type: 'object', additionalProperties: false, required: ['score', 'comment'],
-          properties: { score: { type: 'number', minimum: 1, maximum: 5 }, comment: str },
-        },
         ai_exposure: {
           type: 'object', additionalProperties: false, required: ['status', 'comment'],
           properties: { status: { type: 'string', enum: ['menace', 'augmente', 'mixte'] }, comment: str },

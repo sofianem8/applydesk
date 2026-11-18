@@ -350,6 +350,36 @@ export function EvaluationView({
         )}
       </Card>
 
+      {ev.comparison.decision && ev.comparison.decision.length > 0 && (
+        <Card title="Critères de décision" icon={<Scale size={15} />} hint="Salaire, vitesse de progression, contenu technique">
+          <div className="tbl-wrap">
+          <table className="tbl">
+            <thead>
+              <tr>
+                <th>Critère</th>
+                <th>Cette offre</th>
+                <th>Poste actuel</th>
+                <th>Avantage</th>
+              </tr>
+            </thead>
+            <tbody>
+              {ev.comparison.decision.map((d, i) => (
+                <tr key={i}>
+                  <td className="strong">{d.label}</td>
+                  <td>
+                    {d.offer}
+                    {d.comment && <div className="small muted" style={{ marginTop: 4 }}>{d.comment}</div>}
+                  </td>
+                  <td>{d.current}</td>
+                  <td className={`adv-${d.advantage}`}>{d.advantage === 'offer' ? 'Offre' : d.advantage === 'current' ? 'Actuel' : 'Égal'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          </div>
+        </Card>
+      )}
+
       <Card title="Comparaison avec le poste actuel" icon={<ArrowLeftRight size={15} />} hint={ev.comparison.current_job_label}>
         <div className="tbl-wrap">
         <table className="tbl">
@@ -450,17 +480,19 @@ export function EvaluationView({
       </div>
 
       <Card title="Avis" icon={<Scale size={15} />}>
-        <div className="grid-2" style={{ marginBottom: 14 }}>
-          <div className="stat">
-            <div className="k">Prestige</div>
-            <div className="v stars">
-              {'★'.repeat(Math.round(ev.comparison.prestige.score))}
-              <span style={{ opacity: 0.3 }}>{'★'.repeat(5 - Math.round(ev.comparison.prestige.score))}</span>
+        <div className={ev.comparison.prestige ? 'grid-2' : ''} style={{ marginBottom: 14 }}>
+          {ev.comparison.prestige && (
+            <div className="stat">
+              <div className="k">Prestige (ancien critère)</div>
+              <div className="v stars">
+                {'★'.repeat(Math.round(ev.comparison.prestige.score))}
+                <span style={{ opacity: 0.3 }}>{'★'.repeat(5 - Math.round(ev.comparison.prestige.score))}</span>
+              </div>
+              <div className="small" style={{ marginTop: 4 }}>
+                {ev.comparison.prestige.comment}
+              </div>
             </div>
-            <div className="small" style={{ marginTop: 4 }}>
-              {ev.comparison.prestige.comment}
-            </div>
-          </div>
+          )}
           <div className="stat">
             <div className="k">Exposition à l’IA</div>
             <div className="v" style={{ fontSize: 15 }}>

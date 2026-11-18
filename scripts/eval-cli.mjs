@@ -112,7 +112,7 @@ child.on('close', () => {
   console.log(`keywords: ${o.keywords.length} (${o.keywords.filter((k) => k.in_profile).length} in profile)`);
   console.log(`packages: ${o.packages.rows.map((r) => `${r.step}: ${r.gross_annual_min_keur}-${r.gross_annual_max_keur} k€ (${r.reliability})`).join(' | ')}`);
   console.log(`trajectory: ${o.comparison.trajectory.map((t) => `${t.horizon}: ${t.if_join_pay_keur} vs ${t.if_stay_pay_keur}`).join(' | ')}`);
-  console.log(`prestige ${o.comparison.prestige.score}/5, IA ${o.comparison.ai_exposure.status}`);
+  console.log(`décision: ${(o.comparison.decision ?? []).map((d) => `${d.label} → ${d.advantage}`).join(' · ')}; IA ${o.comparison.ai_exposure.status}`);
   console.log(`verdict: ${o.comparison.verdict}`);
   console.log(`questions: ${o.pitch.questions_for_user.join(' / ')}`);
 });

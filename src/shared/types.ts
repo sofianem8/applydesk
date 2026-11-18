@@ -114,15 +114,27 @@ export interface TrajectoryRow {
   if_stay_pay_keur: string;
 }
 
+export interface DecisionCriterion {
+  key: 'salaire' | 'progression' | 'contenu_technique';
+  label: string;
+  offer: string;
+  current: string;
+  advantage: 'offer' | 'current' | 'equal';
+  comment: string;
+}
+
 export interface Comparison {
   current_job_label: string;
+  /** Critères de décision (salaire, vitesse de progression, contenu technique). Absent des évaluations antérieures au 2026-11-18. */
+  decision?: DecisionCriterion[];
   criteria: ComparisonCriterion[];
   trajectory: TrajectoryRow[];
   exits_if_join: string[];
   exits_if_stay: string[];
   pros: string[];
   cons: string[];
-  prestige: { score: number; comment: string };            // 1..5
+  /** Ancien critère, remplacé par `decision` ; présent seulement dans les évaluations antérieures. */
+  prestige?: { score: number; comment: string };            // 1..5
   ai_exposure: { status: 'menace' | 'augmente' | 'mixte'; comment: string };
   verdict: string;
 }

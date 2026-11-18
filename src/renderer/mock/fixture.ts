@@ -88,6 +88,11 @@ export const SAMPLE_EVALUATION: Evaluation = {
   },
   comparison: {
     current_job_label: 'Consultant data, entreprise de services numériques',
+    decision: [
+      { key: 'salaire', label: 'Salaire', offer: '45–50 k€ brut, 13e mois probable', current: 'Niveau actuel', advantage: 'offer', comment: 'Gain estimé de 10 à 15 %, à confirmer en entretien (estimation).' },
+      { key: 'progression', label: 'Vitesse de progression', offer: 'Expert en 2 ans, manager en 4 à 5 ans', current: 'Pas de grille connue', advantage: 'offer', comment: 'Grille d’avancement annoncée par le cabinet, rythmes non garantis.' },
+      { key: 'contenu_technique', label: 'Contenu technique', offer: 'Moitié livraison, moitié avant-vente', current: 'Surtout de la construction', advantage: 'current', comment: 'La part de développement baisse au profit du conseil.' },
+    ],
     criteria: [
       { criterion: 'Rémunération', offer: 'Fourchette 45–50 k€ brut', current: 'Niveau actuel, à comparer', advantage: 'equal' },
       { criterion: 'Périmètre et responsabilités', offer: 'Encadrement et avant-vente', current: 'Projets et animation', advantage: 'offer' },
@@ -101,7 +106,6 @@ export const SAMPLE_EVALUATION: Evaluation = {
     exits_if_stay: ['Consultant senior', 'Chef de projet data'],
     pros: ['Responsabilités élargies', 'Avant-vente visible'],
     cons: ['Encadrement à prouver', 'Niveau de rémunération à négocier'],
-    prestige: { score: 3, comment: 'Cabinet reconnu, moins différenciant sur le marché.' },
     ai_exposure: { status: 'mixte', comment: 'Une partie des tâches de production est automatisée ; le conseil et l’encadrement restent humains.' },
     verdict: 'Intéressant si l’encadrement et la rémunération sont clarifiés en entretien.',
   },

@@ -134,6 +134,16 @@ export function evaluationMarkdown(job: Job, run: EvaluationRun): string {
   lines.push('');
   lines.push(`*Poste actuel : ${esc(ev.comparison.current_job_label)}*`);
   lines.push('');
+  if (ev.comparison.decision?.length) {
+    lines.push('### Critères de décision');
+    lines.push('');
+    lines.push('| Critère | Cette offre | Poste actuel | Avantage | Commentaire |');
+    lines.push('|---|---|---|---|---|');
+    for (const d of ev.comparison.decision) lines.push(`| **${esc(d.label)}** | ${esc(d.offer)} | ${esc(d.current)} | ${advIcon[d.advantage]} | ${esc(d.comment)} |`);
+    lines.push('');
+    lines.push('### Autres critères');
+    lines.push('');
+  }
   lines.push('| Critère | Cette offre | Poste actuel | Avantage |');
   lines.push('|---|---|---|---|');
   for (const c of ev.comparison.criteria) lines.push(`| **${esc(c.criterion)}** | ${esc(c.offer)} | ${esc(c.current)} | ${advIcon[c.advantage]} |`);
@@ -154,9 +164,11 @@ export function evaluationMarkdown(job: Job, run: EvaluationRun): string {
   lines.push('### Inconvénients');
   for (const c of ev.comparison.cons) lines.push(`- ${esc(c)}`);
   lines.push('');
-  const stars = clampInt(ev.comparison.prestige.score, 0, 5);
-  lines.push(`**Prestige :** ${'★'.repeat(stars)}${'☆'.repeat(5 - stars)} — ${esc(ev.comparison.prestige.comment)}`);
-  lines.push('');
+  if (ev.comparison.prestige) {
+    const stars = clampInt(ev.comparison.prestige.score, 0, 5);
+    lines.push(`**Prestige :** ${'★'.repeat(stars)}${'☆'.repeat(5 - stars)} — ${esc(ev.comparison.prestige.comment)}`);
+    lines.push('');
+  }
   lines.push(`**Exposition à l’IA :** ${aiLabel[ev.comparison.ai_exposure.status]} — ${esc(ev.comparison.ai_exposure.comment)}`);
   lines.push('');
   lines.push(`> [!quote] Avis\n> ${esc(ev.comparison.verdict)}`);
