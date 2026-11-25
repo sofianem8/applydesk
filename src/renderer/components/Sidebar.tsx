@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { BriefcaseBusiness, ChevronRight, LayoutDashboard, Mail, Plus, Radar, Search, Settings, UserRound, X } from 'lucide-react';
+import { Archive, BriefcaseBusiness, ChevronRight, LayoutDashboard, Mail, Plus, Radar, Search, Settings, UserRound, X } from 'lucide-react';
 import type { TaskKind } from '@shared/types';
 import type { Job, JobStatus, ProfileInfo } from '@shared/types';
 import { JOB_STATUS_LABELS } from '@shared/types';
@@ -33,6 +33,9 @@ function scoreHue(n: number): number {
 
 const COLLAPSED_KEY = 'applydesk.sidebar.collapsed';
 
+/** Sections that can be emptied in one click (their postings go to « Abandonné »): the ones still waiting for a decision. */
+const CLEARABLE: ReadonlySet<string> = new Set<JobStatus>(['nouveau', 'evalue']);
+
 /** Sidebar sections: one per status, plus « CV express » (dossiers made from an event memo, whatever their status). */
 type GroupKey = JobStatus | 'express';
 const EXPRESS_HUE = 24;
@@ -62,6 +65,7 @@ export function Sidebar({
   onMail,
   mailPending,
   running = {},
+  onAbandonAll,
 }: {
   jobs: Job[];
   selectedId: string | null;
@@ -79,6 +83,8 @@ export function Sidebar({
   mailPending: number;
   /** jobs with an AI task in flight (evaluation, generation, interview prep) */
   running?: Record<string, TaskKind>;
+  /** moves the given postings (one whole section, as displayed) to « Abandonné » */
+  onAbandonAll: (ids: string[], label: string) => void;
 }) {
   const [q, setQ] = useState('');
   const [collapsed, setCollapsed] = useState<Set<GroupKey>>(loadCollapsed);
@@ -183,8 +189,13 @@ export function Sidebar({
       <div className="sidebar-sep" />
       <div className="job-list">
         {groups.length === 0 && <p className="job-list-empty">{jobs.length ? 'Aucune annonce ne correspond à cette recherche.' : 'Aucune annonce pour l’instant. Clique sur + ou colle un lien pour commencer.'}</p>}
-        {groups.map((g) => (
+        {groups.map((g) => {
+          // a posting with an AI task in flight keeps its place: its result is still coming
+          const clearable = CLEARABLE.has(g.status) ? g.items.filter((j) => !running[j.id]).map((j) => j.id) : [];
+          const label = g.status === 'express' ? 'CV express' : JOB_STATUS_LABELS[g.status];
+          return (
           <div key={g.status}>
+            <div className="job-group-head">
             <button
               type="button"
               className={`job-group-title ${g.status === 'abandonne' ? 'muted-status' : ''} ${collapsed.has(g.status) && !searching ? 'collapsed' : ''}`}
@@ -194,11 +205,24 @@ export function Sidebar({
               title={collapsed.has(g.status) ? 'Déplier la section' : 'Replier la section'}
             >
               <span className="jg-dot" />
-              {g.status === 'express' ? 'CV express' : JOB_STATUS_LABELS[g.status]}
+              {label}
               <span className="jg-count">{g.items.length}</span>
               {collapsed.has(g.status) && !searching && g.items.some((j) => running[j.id]) && <span className="jg-running" title="Traitement en cours dans cette section" />}
               <ChevronRight size={12} className="jg-chevron" />
             </button>
+            {clearable.length > 0 && (
+              <button
+                type="button"
+                className="jg-clear"
+                onClick={() => onAbandonAll(clearable, label)}
+                title={`Passer ${clearable.length === 1 ? 'cette annonce' : `ces ${clearable.length} annonces`} en « Abandonné » (annulable juste après)`}
+                aria-label={`Tout abandonner dans « ${label} »`}
+              >
+                <Archive size={12} />
+                Tout abandonner
+              </button>
+            )}
+            </div>
             {(!collapsed.has(g.status) || searching) && g.items.map((j) => {
               const ev = j.evaluations[0];
               const score = ev?.derived.overall;
@@ -227,7 +251,8 @@ export function Sidebar({
               );
             })}
           </div>
-        ))}
+          );
+        })}
       </div>
       <div className="sidebar-footer">
         <button className={`profile-chip ${profile && !profile.exists ? 'missing' : ''}`} onClick={onProfile} title="Mon profil : fiche, documents et questions">

@@ -2946,3 +2946,60 @@ select.select {
 .chat-msg.user .chat-bubble a {
   color: inherit;
 }
+
+/* section header: fold button + « Tout abandonner » for the sections still waiting for a decision */
+.job-group-head {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.job-group-head .job-group-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.jg-clear {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 4px 2px 0;
+  padding: 3px 7px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-3);
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: default;
+  white-space: nowrap;
+}
+
+.jg-clear:hover {
+  color: var(--text);
+  background: var(--hover, rgba(127, 127, 127, 0.12));
+}
+
+.jg-clear:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.toast-action {
+  flex: none;
+  margin-left: 6px;
+  padding: 3px 10px;
+  font: inherit;
+  font-weight: 600;
+  color: #f2f2f5;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 7px;
+  cursor: default;
+}
+
+.toast-action:hover {
+  background: rgba(255, 255, 255, 0.22);
+}

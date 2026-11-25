@@ -40,7 +40,7 @@ export function createMockApi(): ApplyDeskApi {
   });
   const watch: WatchState = {
     sites: [site('site-a', 'Site A', 'rss'), site('site-b', 'Site B', 'generic'), site('site-c', 'Portail public C', 'generic'), { ...site('site-d', 'Agenda emploi D', 'generic'), events: true }],
-    criteria: { description: '', keywords_include: [], keywords_exclude: [], locations: [], min_score: 65, auto_evaluate: false, auto_generate: false, generate_lang: 'auto', with_email: false, schedule_mode: 'times', schedule_hours: [8, 10, 12, 14, 16, 18, 20], interval_hours: 6, max_auto_per_day: 5, reminder_days: [7, 2] },
+    criteria: { description: '', keywords_include: [], keywords_exclude: [], locations: [], min_score: 65, auto_evaluate: false, precheck_min: 60, auto_generate: false, generate_lang: 'auto', with_email: false, schedule_mode: 'times', schedule_hours: [8, 10, 12, 14, 16, 18, 20], interval_hours: 6, max_auto_per_day: 5, reminder_days: [7, 2] },
     findings: [
       finding('f1', 'site-a', 'Consultant(e) automatisation', 'Exemple Conseil', { fit: 82 }),
       finding('f2', 'site-a', 'Chef de projet data', 'Fabrikam', { fit: 64, status: 'evaluated', score: 71, job_id: 'sample' }),

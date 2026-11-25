@@ -402,6 +402,29 @@ export const MAIL_TRIAGE_SCHEMA = {
   },
 } as const;
 
+// Output contract of the pre-check of the watch: the score the full evaluation would give, estimated from the whole posting.
+export const WATCH_PRECHECK_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['dimensions', 'blockers', 'reason'],
+  properties: {
+    dimensions: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['key', 'score'],
+        properties: {
+          key: { type: 'string', enum: ['competences_techniques', 'experience', 'formation_certifications', 'langues', 'localisation_mobilite', 'seniorite', 'secteur_culture'] },
+          score: { type: 'number', minimum: 0, maximum: 100 },
+        },
+      },
+    },
+    blockers: strList,
+    reason: str,
+  },
+} as const;
+
 // Output contract of the details pass of the watch: what a matched posting / competition is about, read on its page.
 export const WATCH_DETAILS_SCHEMA = {
   type: 'object',

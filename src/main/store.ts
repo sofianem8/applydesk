@@ -53,6 +53,7 @@ export const DEFAULT_WATCH: WatchState = {
     locations: [],
     min_score: 65,
     auto_evaluate: true,
+    precheck_min: 60,
     auto_generate: true,
     generate_lang: 'auto',
     with_email: false,

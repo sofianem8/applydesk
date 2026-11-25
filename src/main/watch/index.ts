@@ -12,6 +12,7 @@ import { CHALLENGE_MESSAGE, fetchGenericDetail, fetchGenericListing, fetchGeneri
 import { excludedBy, isUnavailableError, triageItems, type KnownFinding, type TriageInput, type TriageResult } from './triage';
 import { daysUntil, extractDeadline, extractReference, findDuplicate } from './dedup';
 import { detailsFor, type DetailsInput } from './details';
+import { precheckPosting, precheckReason, sameJobJudged } from './precheck';
 
 const LOG_MAX = 100;
 const SCHEDULER_TICK_MS = 60 * 1000;
@@ -25,6 +26,8 @@ const KNOWN_MAX_AGE_DAYS = 120;
 const EXCLUDED_PREFIX = 'exclu par mot-clé : ';
 const DETAILS_MAX_PER_RUN = 12;
 const NOTIFY_LIST_MAX = 3;
+/** Pre-checks per run (each one is a cheap Claude call); the matches beyond wait for the next run. */
+const PRECHECK_MAX_PER_RUN = 15;
 /** Job statuses after which deadline reminders stop (the user applied or gave up). */
 const DONE_JOB_STATUSES = new Set(['envoye', 'entretien', 'offre', 'refus', 'abandonne']);
 
@@ -493,7 +496,7 @@ function stillQueued(f: WatchFinding): boolean {
   return f.status === 'queued' && (!f.job_id || (!!f.error && isUnavailableError(f.error)));
 }
 
-async function processQueued(summary: WatchRunSummary): Promise<void> {
+async function processQueued(summary: WatchRunSummary, runDir: string): Promise<void> {
   const queued = getWatch()
     .findings.filter((f) => stillQueued(f) && f.decision === 'match' && f.kind !== 'evenement')
     // the daily cap goes to the best fits with the profile first, then the oldest
@@ -503,6 +506,8 @@ async function processQueued(summary: WatchRunSummary): Promise<void> {
     addLog('Évaluation automatique désactivée : les correspondances attendent une action manuelle.');
     return;
   }
+  let prechecks = 0;
+  let profile: string | null = null;
   for (const snapshotItem of queued) {
     // re-read: the user may have ignored the finding or switched the automation off during the run
     if (!getWatch().criteria.auto_evaluate) {
@@ -532,6 +537,14 @@ async function processQueued(summary: WatchRunSummary): Promise<void> {
       addLog(`Offre ancienne (plus de ${AUTO_MAX_AGE_DAYS} jours), non évaluée automatiquement : ${q.title}`);
       continue;
     }
+    // one vacancy published once per career / grade, or re-listed: the evaluation already made stands for it
+    const twin = existing ? null : sameJobJudged(q, getWatch().findings);
+    if (twin) {
+      const verdict = twin.score != null ? `déjà évalué (score ${twin.score} / 100)` : `déjà écarté par le pré-contrôle (score estimé ${twin.estimate} / 100)`;
+      patchFinding(q.id, { status: 'new', error: null, decision_reason: `même poste ${verdict} : « ${twin.title} » — non évaluée une seconde fois, à lancer à la main si tu veux` });
+      addLog(`Même poste ${verdict}, pas de seconde évaluation : ${q.title}`);
+      continue;
+    }
     if (!autoAllowed()) {
       addLog(`Plafond quotidien atteint (${getWatch().criteria.max_auto_per_day} évaluation(s) automatique(s)) : les correspondances restantes attendent demain ou une action manuelle.`);
       break;
@@ -547,6 +560,46 @@ async function processQueued(summary: WatchRunSummary): Promise<void> {
       if (!job) {
         addLog(`Lecture de l’annonce : ${q.title}`);
         const posting = await fetchPostingText(site, q);
+        // Pre-check on the whole posting: the triage only saw a title and a snippet, so a required language or
+        // « 8 years of experience » shows up here. Under the threshold, no annonce is created and no evaluation runs.
+        const threshold = Math.round(criteria.precheck_min ?? 0);
+        if (threshold > 0) {
+          if (prechecks >= PRECHECK_MAX_PER_RUN) {
+            addLog(`Pré-contrôle : ${PRECHECK_MAX_PER_RUN} offres lues pendant ce passage, les correspondances restantes attendent le prochain.`);
+            break;
+          }
+          if (profile === null) {
+            try {
+              profile = composeProfile(getSettings()).text;
+            } catch {
+              profile = '';
+            }
+          }
+          if (profile.trim()) {
+            prechecks++;
+            let pre: Awaited<ReturnType<typeof precheckPosting>> | null = null;
+            try {
+              pre = await precheckPosting(getSettings(), profile, { id: q.id, title: q.title, company: q.company, posting }, runDir);
+            } catch (e) {
+              // Claude out of reach: same path as the evaluation (the finding stays queued); any other failure of
+              // this cheap call must not block the evaluation
+              if (isUnavailableError(errMsg(e))) {
+                claudeStage = true;
+                throw e;
+              }
+              addLog(`Pré-contrôle en échec (${errMsg(e)}) : évaluation complète lancée quand même pour « ${q.title} ».`);
+            }
+            if (pre) {
+              patchFinding(q.id, { estimate: pre.estimate });
+              if (pre.estimate < threshold) {
+                patchFinding(q.id, { status: 'new', error: null, decision_reason: precheckReason(pre.estimate, threshold, pre.blockers, pre.reason) });
+                addLog(`Pré-contrôle : « ${q.title} » estimée à ${pre.estimate} / 100${pre.blockers.length ? ` (${pre.blockers.join(' ; ')})` : ''}, sous le seuil de ${threshold} : pas d’évaluation automatique.`);
+                continue;
+              }
+              addLog(`Pré-contrôle : « ${q.title} » estimée à ${pre.estimate} / 100, évaluation complète lancée.`);
+            }
+          }
+        }
         job = upsertJob(buildJob(site, q, posting));
         jobId = job.id;
       }
@@ -660,7 +713,7 @@ export async function runWatch(win: BrowserWindow | null, siteId?: string): Prom
     }
     notifyNewMatches();
     if (claudeDown) addLog('Claude indisponible : aucune évaluation lancée sur les correspondances issues de la règle des mots-clés ; elles attendent la prochaine vérification.');
-    else await processQueued(summary);
+    else await processQueued(summary, runDir);
     deadlineReminders();
     if (!siteId) {
       mutate((w) => {

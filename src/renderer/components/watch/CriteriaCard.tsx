@@ -46,6 +46,7 @@ export function CriteriaCard({ criteria, onSave }: { criteria: WatchCriteria; on
         keywords_exclude: toList(exclude),
         locations: toList(locations),
         min_score: Math.min(90, Math.max(40, Math.round(c.min_score))),
+        precheck_min: Math.min(90, Math.max(0, Math.round(c.precheck_min ?? 0))),
         max_auto_per_day: Math.max(0, Math.round(c.max_auto_per_day)),
         reminder_days: [...new Set(reminders.split(/[,;\s]+/).map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 90))].sort((a, b) => b - a),
         schedule_hours: [...new Set(c.schedule_hours ?? [])].sort((a, b) => a - b),
@@ -124,6 +125,13 @@ export function CriteriaCard({ criteria, onSave }: { criteria: WatchCriteria; on
           Évaluer automatiquement les offres qui correspondent <span className="help">(sinon elles attendent dans « Offres trouvées » et tu lances l’évaluation à la main)</span>
         </span>
       </label>
+      <div className="field">
+        <label>Pré-contrôle avant l’évaluation automatique : {(c.precheck_min ?? 0) > 0 ? `score estimé ≥ ${c.precheck_min} / 100` : 'désactivé'}</label>
+        <input type="range" min={0} max={90} step={5} value={c.precheck_min ?? 0} disabled={!c.auto_evaluate} onChange={(e) => set('precheck_min', Number(e.target.value))} />
+        <span className="help">
+          Le tri ne voit que l’intitulé et un court extrait. Avant chaque évaluation automatique, le texte entier de l’offre est lu face à ton profil (langues exigées, années demandées, spécialité) et son score est estimé : en dessous de ce seuil, l’offre reste dans « Offres trouvées » avec la raison, sans évaluation ni annonce créée. 0 = tout évaluer comme avant.
+        </span>
+      </div>
       <label className="switch field" style={{ flexDirection: 'row' }}>
         <input type="checkbox" checked={c.auto_generate} disabled={!c.auto_evaluate} onChange={(e) => set('auto_generate', e.target.checked)} />
         <span>
@@ -221,7 +229,7 @@ export function CriteriaCard({ criteria, onSave }: { criteria: WatchCriteria; on
         </div>
       )}
       <Callout kind="info">
-        Coût indicatif : tri des nouvelles offres (Sonnet, sans outil) quelques centimes par vérification, plus la lecture de la page des offres retenues (objet, conditions, date limite ; quelques centimes) ; chaque évaluation ≈ 1–2 $ ; chaque dossier ≈ 2–4 $ avec la clé API, ou décompté du quota de l’abonnement. Garde-fous : rien ne tourne tout seul avant ta première vérification à la main ; les offres déjà en ligne au premier passage sur un site sont enregistrées sans tri ; seules les correspondances publiées depuis moins de 30 jours (ou sans date) sont évaluées automatiquement, les plus anciennes attendent ton clic ; plafond quotidien de {c.max_auto_per_day} évaluation(s) (un échec ne compte pas). Avec les deux cases cochées, l’app lance seule ces évaluations et les dossiers correspondants tant qu’elle est ouverte ; décoche-les pour ne rien dépenser sans ton accord.
+        Coût indicatif : tri des nouvelles offres (Sonnet, sans outil) quelques centimes par vérification, plus la lecture de la page des offres retenues (objet, conditions, date limite ; quelques centimes) ; le pré-contrôle de chaque offre avant son évaluation automatique (≈ 0,30 $) ; chaque évaluation ≈ 1–2 $ ; chaque dossier ≈ 2–4 $ avec la clé API, ou décompté du quota de l’abonnement. Garde-fous : rien ne tourne tout seul avant ta première vérification à la main ; les offres déjà en ligne au premier passage sur un site sont enregistrées sans tri ; seules les correspondances publiées depuis moins de 30 jours (ou sans date) sont évaluées automatiquement, les plus anciennes attendent ton clic ; plafond quotidien de {c.max_auto_per_day} évaluation(s) (un échec ne compte pas). Avec les deux cases cochées, l’app lance seule ces évaluations et les dossiers correspondants tant qu’elle est ouverte ; décoche-les pour ne rien dépenser sans ton accord.
       </Callout>
     </Card>
   );

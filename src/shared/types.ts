@@ -466,6 +466,7 @@ export interface WatchCriteria {
   locations: string[];
   min_score: number;                 // overall score at or above which the dossier is generated automatically
   auto_evaluate: boolean;            // evaluate matching postings automatically
+  precheck_min: number;              // pre-check before an automatic evaluation: estimated score (0–100) under which the posting is left to the user; 0 = no pre-check
   auto_generate: boolean;            // generate CV + letter when score >= min_score
   generate_lang: 'auto' | 'fr' | 'en';
   with_email: boolean;
@@ -488,6 +489,7 @@ export interface WatchFinding {
   snippet: string;
   decision: 'match' | 'no_match' | 'unknown';
   decision_reason: string;
+  estimate?: number | null;          // 0–100: score estimated by the pre-check from the whole posting (before any full evaluation)
   fit?: number | null;               // 0–100: compatibility with the candidate's PROFILE estimated by the triage (null = not judged)
   match_basis?: 'criteres' | 'profil' | 'les_deux' | 'aucun' | null; // why it matched: the search criteria, the profile, or both
   backlog?: boolean;                 // already online when the site was first indexed: triaged, but never evaluated automatically

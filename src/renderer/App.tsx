@@ -38,7 +38,7 @@ export function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('annonce');
   const [progress, setProgress] = useState<Record<string, Progress>>({});
-  const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
+  const [toast, setToast] = useState<{ text: string; error?: boolean; action?: { label: string; run: () => void } } | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
   const [view, setView] = useState<'jobs' | 'watch' | 'dashboard' | 'mail'>('jobs');
@@ -49,10 +49,10 @@ export function App() {
   const [, setTick] = useState(0);
   const toastTimer = useRef<number | null>(null);
 
-  const showToast = useCallback((text: string, error = false) => {
-    setToast({ text, error });
+  const showToast = useCallback((text: string, error = false, action?: { label: string; run: () => void }) => {
+    setToast({ text, error, action });
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(null), error ? 9000 : 3500);
+    toastTimer.current = window.setTimeout(() => setToast(null), error ? 9000 : action ? 10000 : 3500);
   }, []);
 
   const refresh = useCallback(async () => {
@@ -163,6 +163,37 @@ export function App() {
   const running = useMemo(() => Object.fromEntries(Object.entries(progress).map(([id, p]) => [id, p.task])), [progress]);
 
   const patchJob = (updated: Job) => setState((s) => (s ? { ...s, jobs: s.jobs.map((j) => (j.id === updated.id ? updated : j)) } : s));
+
+  /** Sets the status of several postings, one after the other; returns how many were saved. */
+  const setStatuses = async (targets: Array<{ id: string; status: JobStatus }>): Promise<number> => {
+    let done = 0;
+    try {
+      for (const t of targets) {
+        patchJob(await api.updateJob(t.id, { status: t.status }));
+        done++;
+      }
+    } catch (e) {
+      showToast(`${done} annonce${done > 1 ? 's' : ''} sur ${targets.length} modifiée${done > 1 ? 's' : ''} : ${cleanError(e)}`, true);
+      return -1;
+    }
+    return done;
+  };
+
+  /** One click empties a sidebar section into « Abandonné »; the toast gives the way back. */
+  const abandonAll = async (ids: string[], label: string) => {
+    const before = (state?.jobs ?? []).filter((j) => ids.includes(j.id) && j.status !== 'abandonne').map((j) => ({ id: j.id, status: j.status }));
+    if (!before.length) return;
+    const n = await setStatuses(before.map((b) => ({ id: b.id, status: 'abandonne' as JobStatus })));
+    if (n < 0) return;
+    showToast(`${n} annonce${n > 1 ? 's' : ''} de « ${label} » passée${n > 1 ? 's' : ''} en « Abandonné ».`, false, {
+      label: 'Annuler',
+      run: () => {
+        void setStatuses(before).then((r) => {
+          if (r >= 0) showToast(`${r} annonce${r > 1 ? 's' : ''} remise${r > 1 ? 's' : ''} dans « ${label} ».`);
+        });
+      },
+    });
+  };
 
   /** Saves the precisions of an offer, then mirrors those flagged « Dans la fiche » into the Obsidian profile sheet. */
   const persistAnswers = async (jobId: string, answers: Answer[], okText: string) => {
@@ -299,7 +330,7 @@ export function App() {
 
   return (
     <div className="app">
-      <Sidebar jobs={state?.jobs ?? []} selectedId={view === 'jobs' ? selectedId : null} onSelect={(id) => { setView('jobs'); setSelectedId(id); }} onNew={() => { setView('jobs'); void newJob(); }} onSettings={() => setShowSettings(true)} onProfile={() => setShowProfile(true)} profile={profile ? { ...profile, exists: hasProfile } : null} watchActive={view === 'watch'} onWatch={() => setView('watch')} dashboardActive={view === 'dashboard'} onDashboard={() => setView('dashboard')} mailActive={view === 'mail'} onMail={() => setView('mail')} mailPending={mailPending} running={running} />
+      <Sidebar jobs={state?.jobs ?? []} selectedId={view === 'jobs' ? selectedId : null} onSelect={(id) => { setView('jobs'); setSelectedId(id); }} onNew={() => { setView('jobs'); void newJob(); }} onSettings={() => setShowSettings(true)} onProfile={() => setShowProfile(true)} profile={profile ? { ...profile, exists: hasProfile } : null} watchActive={view === 'watch'} onWatch={() => setView('watch')} dashboardActive={view === 'dashboard'} onDashboard={() => setView('dashboard')} mailActive={view === 'mail'} onMail={() => setView('mail')} mailPending={mailPending} running={running} onAbandonAll={(ids, label) => void abandonAll(ids, label)} />
       {view === 'dashboard' && state ? (
         <DashboardView jobs={state.jobs} watch={state.watch} onOpenJob={(id) => { setView('jobs'); setSelectedId(id); setTab('annonce'); }} />
       ) : view === 'mail' && state ? (
@@ -524,6 +555,20 @@ export function App() {
         <div className={`toast ${toast.error ? 'error' : ''}`} role="status" onClick={() => setToast(null)}>
           {toast.error ? <AlertCircle size={15} /> : <CheckCircle2 size={15} />}
           {toast.text}
+          {toast.action && (
+            <button
+              type="button"
+              className="toast-action"
+              onClick={(e) => {
+                e.stopPropagation();
+                const { run } = toast.action!;
+                setToast(null);
+                run();
+              }}
+            >
+              {toast.action.label}
+            </button>
+          )}
         </div>
       )}
     </div>
