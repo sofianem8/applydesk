@@ -445,7 +445,7 @@ export interface WatchSite {
   id: string;
   name: string;
   url: string;                       // listing URL: RSS feed, Workday career site root, or any page
-  kind: 'rss' | 'workday' | 'generic';
+  kind: 'rss' | 'workday' | 'eightfold' | 'generic';
   enabled: boolean;
   last_checked_at: string | null;
   last_error: string | null;

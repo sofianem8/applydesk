@@ -312,12 +312,87 @@ export async function fetchWorkdayDetail(url: string): Promise<string> {
   return `${head}\n\n${htmlToText(info.jobDescription ?? '')}`.trim().slice(0, 25_000);
 }
 
-// ---------------------------------------------------------------------------------------------- dispatch (non-Electron kinds)
+// ---------------------------------------------------------------------------------------------- Eightfold
 
-export async function fetchListingPlain(kind: 'rss' | 'workday', url: string): Promise<ListingItem[]> {
-  return kind === 'rss' ? fetchRss(url) : fetchWorkday(url);
+const EIGHTFOLD_PAGE = 10;
+const EIGHTFOLD_MAX = 100;
+
+/** Eightfold career sites (https://<host>/careers?location=…&domain=…): the cards are not links, the list comes from the public JSON API. */
+export function isEightfoldUrl(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return /^\/careers(\/job\/\d+)?\/?$/.test(u.pathname) && (u.searchParams.has('domain') || u.searchParams.has('pid') || /\/careers\/job\/\d+/.test(u.pathname) || /eightfold\.ai$/i.test(u.hostname));
+  } catch {
+    return false;
+  }
 }
 
-export async function fetchDetailPlain(kind: 'rss' | 'workday', url: string): Promise<string> {
-  return kind === 'rss' ? fetchRssDetail(url) : fetchWorkdayDetail(url);
+interface EightfoldPosition {
+  id?: number | string;
+  name?: string;
+  location?: string;
+  locations?: string[];
+  department?: string | null;
+  business_unit?: string | null;
+  t_create?: number;
+  canonicalPositionUrl?: string;
+  job_description?: string;
+}
+
+export async function fetchEightfold(url: string, maxItems = EIGHTFOLD_MAX): Promise<ListingItem[]> {
+  const u = new URL(url);
+  const items: ListingItem[] = [];
+  let total = Infinity;
+  for (let start = 0; start < Math.min(total, maxItems); start += EIGHTFOLD_PAGE) {
+    const api = new URL(`${u.origin}/api/apply/v2/jobs`);
+    for (const [k, v] of u.searchParams) if (k !== 'pid' && k !== 'start' && k !== 'num') api.searchParams.set(k, v);
+    if (!api.searchParams.has('sort_by')) api.searchParams.set('sort_by', 'timestamp');
+    api.searchParams.set('start', String(start));
+    api.searchParams.set('num', String(EIGHTFOLD_PAGE));
+    const { text } = await fetchText(api.toString(), { headers: { Accept: 'application/json' } });
+    const data = JSON.parse(text) as { count?: number; positions?: EightfoldPosition[] };
+    if (start === 0) total = typeof data.count === 'number' ? data.count : 0;
+    const page = data.positions ?? [];
+    for (const p of page) {
+      if (p.id == null || !p.name) continue;
+      const location = (p.locations?.length ? p.locations.join(' ; ') : p.location ?? '').trim();
+      const posted = typeof p.t_create === 'number' ? new Date(p.t_create * 1000).toISOString().slice(0, 10) : null;
+      items.push({
+        url: normalizeUrl(p.canonicalPositionUrl || `${u.origin}/careers/job/${p.id}`),
+        title: p.name.trim(),
+        company: '',
+        location,
+        posted_at: posted,
+        snippet: clip([location, p.department, p.business_unit].filter(Boolean).join(' · '), 400),
+      });
+    }
+    if (page.length < EIGHTFOLD_PAGE) break;
+  }
+  return items;
+}
+
+/** Full posting text from an Eightfold job link (…/careers/job/<id> or …/careers?pid=<id>). */
+export async function fetchEightfoldDetail(url: string): Promise<string> {
+  const u = new URL(url);
+  const id = u.pathname.match(/\/careers\/job\/(\d+)/)?.[1] ?? u.searchParams.get('pid');
+  if (!id || !/^\d+$/.test(id)) throw new Error('Lien Eightfold non reconnu (attendu : …/careers/job/<id> ou …/careers?pid=<id>)');
+  const api = new URL(`${u.origin}/api/apply/v2/jobs/${id}`);
+  const domain = u.searchParams.get('domain');
+  if (domain) api.searchParams.set('domain', domain);
+  const { text } = await fetchText(api.toString(), { headers: { Accept: 'application/json' } });
+  const p = JSON.parse(text) as EightfoldPosition & { display_job_id?: string };
+  if (!p.name) throw new Error('Réponse Eightfold sans intitulé de poste');
+  const location = (p.locations?.length ? p.locations.join(' ; ') : p.location ?? '').trim();
+  const head = [p.name, location ? `Lieu : ${location}` : '', [p.department, p.business_unit].filter(Boolean).join(' · '), p.display_job_id ? `Référence : ${p.display_job_id}` : ''].filter(Boolean).join('\n');
+  return `${head}\n\n${htmlToText(p.job_description ?? '')}`.trim().slice(0, 25_000);
+}
+
+// ---------------------------------------------------------------------------------------------- dispatch (non-Electron kinds)
+
+export async function fetchListingPlain(kind: 'rss' | 'workday' | 'eightfold', url: string): Promise<ListingItem[]> {
+  return kind === 'rss' ? fetchRss(url) : kind === 'eightfold' ? fetchEightfold(url) : fetchWorkday(url);
+}
+
+export async function fetchDetailPlain(kind: 'rss' | 'workday' | 'eightfold', url: string): Promise<string> {
+  return kind === 'rss' ? fetchRssDetail(url) : kind === 'eightfold' ? fetchEightfoldDetail(url) : fetchWorkdayDetail(url);
 }

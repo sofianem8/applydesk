@@ -7,7 +7,7 @@ import { lastScheduledSlot } from '@shared/schedule';
 import { evaluateJob, generateDocuments } from '../pipelines';
 import { composeProfile } from '../profile';
 import { getJob, getSettings, getWatch, newId, runsDir, setWatch, upsertJob } from '../store';
-import { fetchDetailPlain, fetchListingPlain, fetchWorkdayDetail, normalizeUrl, type ListingItem } from './adapters';
+import { fetchDetailPlain, fetchEightfoldDetail, fetchListingPlain, fetchWorkdayDetail, isEightfoldUrl, normalizeUrl, type ListingItem } from './adapters';
 import { CHALLENGE_MESSAGE, fetchGenericDetail, fetchGenericListing, fetchGenericPage, openSiteWindow } from './generic';
 import { excludedBy, isUnavailableError, triageItems, type KnownFinding, type TriageInput, type TriageResult } from './triage';
 import { daysUntil, extractDeadline, extractReference, findDuplicate } from './dedup';
@@ -798,6 +798,14 @@ export async function readPostingFromUrl(rawUrl: string): Promise<ImportedPostin
   if (/myworkdayjobs\.com$/i.test(u.hostname)) {
     try {
       const text = (await fetchWorkdayDetail(url)).trim();
+      if (text.length >= MIN_POSTING_CHARS) return { url, posting: text, title: text.split('\n')[0].trim().slice(0, 160) };
+    } catch {
+      /* fall back to the rendered page */
+    }
+  }
+  if (isEightfoldUrl(url)) {
+    try {
+      const text = (await fetchEightfoldDetail(url)).trim();
       if (text.length >= MIN_POSTING_CHARS) return { url, posting: text, title: text.split('\n')[0].trim().slice(0, 160) };
     } catch {
       /* fall back to the rendered page */

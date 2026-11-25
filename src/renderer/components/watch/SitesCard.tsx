@@ -4,10 +4,11 @@ import type { WatchFinding, WatchSite } from '@shared/types';
 import { Card, formatDateTime } from '../ui';
 
 const ANTI_ROBOT_RE = /anti-robot|captcha|vérification/i;
-const KIND_LABELS: Record<WatchSite['kind'], string> = { rss: 'RSS', workday: 'Workday', generic: 'Page web' };
+const KIND_LABELS: Record<WatchSite['kind'], string> = { rss: 'RSS', workday: 'Workday', eightfold: 'Eightfold', generic: 'Page web' };
 const KIND_HELP: Record<WatchSite['kind'], string> = {
   rss: 'Flux RSS 2.0 (site public, agrégateurs) : lecture directe.',
   workday: 'Site Workday : https://<tenant>.wd<N>.myworkdayjobs.com/<site>?q=<mots> ; API JSON publique.',
+  eightfold: 'Site Eightfold : https://<site>/careers?location=<lieu>&domain=<domaine> ; API JSON publique.',
   generic: 'Toute autre page de résultats : rendue dans une fenêtre cachée, liens d’offres repérés par heuristique.',
 };
 
@@ -26,6 +27,7 @@ function patternError(p: string): string | null {
 
 function guessKind(url: string): WatchSite['kind'] {
   if (/myworkdayjobs\.com/i.test(url)) return 'workday';
+  if (/\/careers\/?\?.*\bdomain=/i.test(url)) return 'eightfold';
   if (/\.rss(\?|$)|\/rss\b|\/feed\b|\.xml(\?|$)/i.test(url)) return 'rss';
   return 'generic';
 }
