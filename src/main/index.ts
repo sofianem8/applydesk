@@ -21,7 +21,8 @@ let win: BrowserWindow | null = null;
 
 /** Seuls les liens web et mailto partent vers le système : un lien file:, smb: ou d'un schéma d'application venu d'une page ou d'une réponse du modèle n'est jamais ouvert. */
 function openExternalSafe(url: string): void {
-  if (typeof url === 'string' && /^(https?|mailto):/i.test(url)) void shell.openExternal(url).catch(() => undefined);
+  // souffleur: links open the Souffleur live-call copilot on an application (souffleur://call?job=<id>)
+  if (typeof url === 'string' && /^(https?|mailto|souffleur):/i.test(url)) void shell.openExternal(url).catch(() => undefined);
 }
 
 /** Fichiers que shell.openPath exécuterait au lieu de les afficher : jamais ouverts sur demande de l'interface (les chemins viennent en partie du modèle). */

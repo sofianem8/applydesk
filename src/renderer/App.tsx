@@ -425,6 +425,13 @@ export function App() {
                   <div className="company">{meta?.company || job.company || 'Entreprise à préciser'}</div>
                 </div>
                 <div className="row">
+                  {/* Souffleur (live call copilot): opens with this application preselected and starts the call */}
+                  <a className="btn sm primary" href={`souffleur://call?job=${encodeURIComponent(job.id)}`} target="_blank" rel="noreferrer" title="Lancer le copilote d’appel Souffleur pour ce poste">
+                    <Mic size={12} /> Souffleur
+                  </a>
+                  <a className="btn sm" href={`souffleur://prep?job=${encodeURIComponent(job.id)}`} target="_blank" rel="noreferrer" title="Préparer l’appel dans Souffleur (documents, type d’appel, test)">
+                    Préparer l’appel
+                  </a>
                   {job.source_url && (
                     <a className="btn sm" href={job.source_url} target="_blank" rel="noreferrer">
                       <ExternalLink size={12} /> Annonce
