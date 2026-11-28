@@ -71,6 +71,9 @@ const api: ApplyDeskApi = {
     ipcRenderer.on('apply', handler);
     return () => ipcRenderer.removeListener('apply', handler);
   },
+  souffleurAvailable: () => ipcRenderer.invoke('souffleur:available'),
+  openSouffleur: (action, jobId) => ipcRenderer.invoke('souffleur:open', action, jobId),
+  souffleurCalls: (jobId) => ipcRenderer.invoke('souffleur:calls', jobId),
   checkEnv: () => ipcRenderer.invoke('env:check'),
   loginClaude: () => ipcRenderer.invoke('auth:login'),
   openPath: (p) => ipcRenderer.invoke('shell:open', p),

@@ -745,6 +745,28 @@ export interface ApplySession {
   error: string | null;
 }
 
+/** Souffleur (live-call copilot) integration. ApplyDesk only reads what Souffleur publishes in its own data folder. */
+export type SouffleurAction = 'call' | 'prep' | 'practice';
+
+/** One Souffleur call on a job, from ~/Library/Application Support/Souffleur/reports/index.json (read-only). */
+export interface SouffleurCall {
+  call_id: string;
+  job_id: string | null;
+  title: string;
+  call_type: string;
+  practice: boolean;
+  started_at: number;                  // ms
+  ended_at: number | null;             // ms
+  duration_s: number | null;
+  questions: number;
+  talk_me_pct: number | null;          // share of speaking time of the candidate, 0–100
+  report_path: string | null;          // absolute path of an existing Markdown report (vault note, else Souffleur's local copy), null when none exists
+  summary: string;                     // « ## Résumé » section, ≤ 600 characters
+  actions: string[];                   // bullets of « ## Actions à faire »
+}
+
+export type SouffleurOpenResult = { ok: true } | { ok: false; error: string };
+
 export interface ApplyDeskApi {
   getState(): Promise<AppState>;
   saveSettings(s: Settings): Promise<Settings>;
@@ -814,4 +836,8 @@ export interface ApplyDeskApi {
   applyShowWindow(jobId: string): Promise<void>;
   applyGetSessions(): Promise<ApplySession[]>;
   onApply(cb: (sessions: ApplySession[]) => void): () => void;
+  // Souffleur
+  souffleurAvailable(): Promise<boolean>;                    // an app handles souffleur:// on this Mac
+  openSouffleur(action: SouffleurAction, jobId: string): Promise<SouffleurOpenResult>;   // the only way ApplyDesk opens souffleur:
+  souffleurCalls(jobId: string): Promise<SouffleurCall[]>;   // calls of this job, most recent first (read-only)
 }

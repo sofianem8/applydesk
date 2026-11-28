@@ -1,7 +1,7 @@
 // 'generic' adapter: a hidden BrowserWindow renders the page (sites whose job list is built client-side,
 // e.g. SuccessFactors), then the DOM is read. Never tries to solve or bypass an anti-robot check: the
 // user passes it himself once in a visible window sharing the same session (openSiteWindow).
-import { BrowserWindow } from 'electron';
+import { BrowserWindow, session, type Session, type WebContents } from 'electron';
 import { normalizeUrl, type ListingItem } from './adapters';
 import { extractDeadline, extractReference, parseDateLoose } from './dedup';
 
@@ -54,11 +54,48 @@ function browserUa(win: BrowserWindow): string {
   return win.webContents.userAgent.replace(/\s?Electron\/\S+/i, '').replace(/\s?applydesk\/\S+/i, '');
 }
 
+// Pages of arbitrary career sites (and their ads in iframes) run in this session: they must never hand a link to
+// the OS (souffleur:// would start a call with audio and screen capture), nor reach the microphone or the screen.
+// Electron grants 'openExternal' when no handler is set, so the handlers are always installed.
+export const WATCH_DENIED_PERMISSIONS = new Set<string>(['openExternal', 'media', 'display-capture', 'geolocation', 'notifications', 'midi', 'midiSysex', 'hid', 'serial', 'usb', 'clipboard-read', 'idle-detection', 'fileSystem', 'window-management']);
+const hardened = new WeakSet<Session>();
+
+/** Refuses the dangerous permissions in a session (request and check), once per session. */
+export function denyDangerousPermissions(ses: Session): void {
+  if (hardened.has(ses)) return;
+  hardened.add(ses);
+  ses.setPermissionRequestHandler((_wc, permission, callback) => callback(!WATCH_DENIED_PERMISSIONS.has(permission)));
+  ses.setPermissionCheckHandler((_wc, permission) => !WATCH_DENIED_PERMISSIONS.has(permission));
+}
+
+function watchSession(): Session {
+  const ses = session.fromPartition(WATCH_PARTITION);
+  denyDangerousPermissions(ses);
+  return ses;
+}
+
+const isWebUrl = (u: string): boolean => /^https?:/i.test(u) || /^about:blank/i.test(u);
+
+/** Only http(s) navigations in a watch window (main frame and sub-frames), never a new window. */
+function guardContents(wc: WebContents): void {
+  wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+  wc.on('will-navigate', (e) => {
+    if (!isWebUrl(e.url)) e.preventDefault();
+  });
+  wc.on('will-frame-navigate', (e) => {
+    if (!isWebUrl(e.url)) e.preventDefault();
+  });
+  wc.on('will-redirect', (e) => {
+    if (!isWebUrl(e.url)) e.preventDefault();
+  });
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
 async function snapshot(url: string, script: string): Promise<PageSnapshot> {
+  watchSession();
   const win = new BrowserWindow({
     show: false,
     width: 1280,
@@ -73,7 +110,7 @@ async function snapshot(url: string, script: string): Promise<PageSnapshot> {
   };
   try {
     win.webContents.setUserAgent(browserUa(win));
-    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    guardContents(win.webContents);
     const loaded = new Promise<void>((resolve) => {
       resolveLoaded = () => {
         win.webContents.off('did-fail-load', onFail);
@@ -178,6 +215,8 @@ let visible: BrowserWindow | null = null;
 
 /** Visible window on the same session: the user passes the human check once, cookies persist for the hidden window. */
 export function openSiteWindow(url: string, title: string): void {
+  if (!/^https?:/i.test(url)) return;
+  watchSession();
   if (visible && !visible.isDestroyed()) {
     visible.focus();
     void visible.loadURL(url);
@@ -190,6 +229,7 @@ export function openSiteWindow(url: string, title: string): void {
     webPreferences: { partition: WATCH_PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
   visible.webContents.setUserAgent(browserUa(visible));
+  guardContents(visible.webContents);
   visible.on('closed', () => {
     visible = null;
   });

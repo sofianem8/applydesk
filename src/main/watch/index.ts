@@ -154,17 +154,22 @@ async function checkSite(site: WatchSite, summary: WatchRunSummary, toTriage: Ar
       return;
     }
     const all = getWatch().findings;
-    const known = new Set(all.map((f) => f.key ?? normalizeUrl(f.url)));
+    const known = new Set(all.map((f) => f.key ?? normalizeUrl(f.url)).filter(Boolean));
     // First pass on a site: the postings already online are triaged too (so the ones that fit the profile are
     // highlighted), but flagged `backlog`: never evaluated automatically, the user decides.
     const firstPass = site.last_checked_at === null;
     const fresh: WatchFinding[] = [];
     const alsoOn: Array<{ id: string; site_id: string; url: string }> = [];
     let dupCount = 0;
+    let nonWeb = 0; // postings whose link is not an http(s) URL: dropped, but said (never a silent « 0 nouvelle »)
     for (const it of items) {
       const url = normalizeUrl(it.url);
       const key = it.key ?? url;
-      if (!url || known.has(key)) continue;
+      if (!url) {
+        nonWeb++;
+        continue;
+      }
+      if (known.has(key)) continue;
       known.add(key);
       const reference = it.reference || extractReference(`${it.title}\n${it.snippet}`);
       // on an event listing, « du 16.11 jusqu'au 20.11 » is the event, not a deadline: the triage / page reading give the registration deadline
@@ -208,8 +213,9 @@ async function checkSite(site: WatchSite, summary: WatchRunSummary, toTriage: Ar
         const extra = alsoOn.filter((x) => x.id === f.id).map(({ site_id, url }) => ({ site_id, url }));
         return extra.length ? { ...f, also_on: [...(f.also_on ?? []), ...extra] } : f;
       });
-      w.sites = w.sites.map((s) => (s.id === site.id ? { ...s, last_checked_at: new Date().toISOString(), last_error: null, last_count: items.length } : s));
+      w.sites = w.sites.map((s) => (s.id === site.id ? { ...s, last_checked_at: new Date().toISOString(), last_error: nonWeb ? `${nonWeb} lien(s) non web ignoré(s)` : null, last_count: items.length } : s));
     });
+    if (nonWeb) addLog(`${site.name} : ${nonWeb} annonce(s) ignorée(s), lien absent ou non web (http/https)`);
     summary.checked++;
     const excludedCount = fresh.filter((f) => f.status === 'ignored' && !f.duplicate_of).length;
     const dupNote = dupCount ? `, ${dupCount} doublon(s) masqué(s)` : '';

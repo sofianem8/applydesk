@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, BriefcaseBusiness, CheckCircle2, ExternalLink, FileText, MessageSquarePlus, MessagesSquare, Mic, Sparkles, Wand2 } from 'lucide-react';
+import { AlertCircle, BriefcaseBusiness, CheckCircle2, ChevronDown, CircleHelp, Dumbbell, ExternalLink, FileText, MessageSquarePlus, MessagesSquare, Mic, PhoneCall, SlidersHorizontal, Sparkles, Wand2 } from 'lucide-react';
 import type { CSSProperties } from 'react';
-import type { Answer, AppState, GenerateOptions, Job, JobStatus, ProfileInfo, ProgressEvent, Settings, TaskKind, EnvCheck } from '@shared/types';
+import type { Answer, AppState, GenerateOptions, Job, JobStatus, ProfileInfo, ProgressEvent, Settings, SouffleurAction, SouffleurCall, TaskKind, EnvCheck } from '@shared/types';
 import { JOB_STATUS_LABELS } from '@shared/types';
 import { api, isMock } from './api';
 import { Sidebar } from './components/Sidebar';
@@ -12,6 +12,7 @@ import { InterviewView } from './components/InterviewView';
 import { ChatView } from './components/ChatView';
 import { PrecisionsView } from './components/PrecisionsView';
 import { SettingsModal } from './components/Modals';
+import { SouffleurGuide } from './components/SouffleurGuide';
 import { ProfileSetup } from './components/ProfileSetup';
 import { WatchView } from './components/WatchView';
 import { DashboardView } from './components/DashboardView';
@@ -33,6 +34,134 @@ const TASK_TITLE: Record<JobTask, string> = { evaluate: 'Évaluation en cours', 
 /** Teinte de la pastille de statut (mêmes teintes que les rubriques du menu). */
 const STATUS_HUE: Record<JobStatus, number> = { nouveau: 210, evalue: 262, genere: 188, envoye: 228, entretien: 38, offre: 140, refus: 4, abandonne: 0 };
 
+/** Souffleur call types (same labels as in Souffleur's preparation screen). */
+const CALL_TYPE_LABELS: Record<string, string> = { rh: 'Entretien RH', manager: 'Entretien manager', technique: 'Entretien technique', cas: 'Cas pratique', client: 'Réunion client', autre: 'Appel' };
+/** Statuses where a real call is likely: the « Lancer l’appel » button is primary only then. */
+const CALL_STATUSES: ReadonlySet<JobStatus> = new Set<JobStatus>(['envoye', 'entretien', 'offre']);
+const SOUFFLEUR_MISSING = 'Souffleur n’est pas installé sur ce Mac : copie-le dans le dossier Applications pour l’utiliser.';
+
+/** Souffleur stores several types joined with « + » (e.g. « rh+manager »). */
+function callTypeLabel(t: string): string {
+  const parts = t.split('+').map((x) => x.trim()).filter(Boolean);
+  return parts.length ? parts.map((x) => CALL_TYPE_LABELS[x] ?? x).join(' + ') : 'Appel';
+}
+
+function callDuration(c: SouffleurCall): string {
+  const s = c.duration_s ?? (c.ended_at ? Math.round((c.ended_at - c.started_at) / 1000) : null);
+  if (s === null || s <= 0) return '';
+  const m = Math.round(s / 60);
+  if (m < 1) return '< 1 min';
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;
+}
+
+function callDate(ms: number): string {
+  const d = new Date(ms);
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  const day = d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'long', ...(sameYear ? {} : { year: 'numeric' }) });
+  return `${day} à ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`;
+}
+
+/** Launch buttons for Souffleur. The URL is built and validated in main (souffleur:open): no rendered link can open souffleur:. */
+function SouffleurButtons({ job, available, onOpen, onGuide }: { job: Job; available: boolean | null; onOpen: (action: SouffleurAction) => void; onGuide: () => void }) {
+  const off = available === false;
+  const tip = (t: string) => (off ? SOUFFLEUR_MISSING : t);
+  const primary = CALL_STATUSES.has(job.status);
+  return (
+    <div className="souffleur-group" role="group" aria-label="Souffleur">
+      <button type="button" className={`btn sm ${primary ? 'primary' : ''}`} disabled={off} onClick={() => onOpen('call')} title={tip('Ouvrir Souffleur sur ce poste et démarrer le copilote d’appel')}>
+        <PhoneCall size={12} /> Lancer l’appel
+      </button>
+      <button type="button" className="btn sm" disabled={off} onClick={() => onOpen('prep')} title={tip('Préparer l’appel dans Souffleur : documents, type d’appel, interlocuteurs')}>
+        <SlidersHorizontal size={12} /> Préparer
+      </button>
+      <button type="button" className="btn sm" disabled={off} onClick={() => onOpen('practice')} title={tip('S’entraîner : Souffleur simule l’entretien pour ce poste')}>
+        <Dumbbell size={12} /> S’entraîner
+      </button>
+      {/* the guide stays available when Souffleur is missing: it explains how to install it */}
+      <button type="button" className="btn sm icon-only" onClick={onGuide} title="Guide de Souffleur : préparer, mener et débriefer un appel" aria-label="Guide de Souffleur">
+        <CircleHelp size={13} />
+      </button>
+    </div>
+  );
+}
+
+const CALLS_OPEN_KEY = 'applydesk.calls-open';
+function readCallsOpen(): boolean {
+  try {
+    return window.localStorage.getItem(CALLS_OPEN_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+/** « Appels » section of a job: Souffleur calls read from its published index (read-only). Absent when there is none. */
+function CallsSection({ calls, onOpenReport }: { calls: SouffleurCall[]; onOpenReport: (p: string) => void }) {
+  const [open, setOpen] = useState(readCallsOpen);
+  const [all, setAll] = useState(false);
+  if (!calls.length) return null;
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    try {
+      window.localStorage.setItem(CALLS_OPEN_KEY, next ? '1' : '0');
+    } catch {
+      /* per-viewer convenience only */
+    }
+  };
+  const shown = all ? calls : calls.slice(0, 3);
+  const real = calls.filter((c) => !c.practice).length;
+  const countLabel = [real ? `${real} appel${real > 1 ? 's' : ''}` : '', calls.length - real ? `${calls.length - real} entraînement${calls.length - real > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
+  return (
+    <section className={`calls ${open ? 'open' : ''}`} aria-label="Appels Souffleur">
+      <button type="button" className="calls-head" onClick={toggle} aria-expanded={open}>
+        <PhoneCall size={13} />
+        <span className="calls-title">Appels</span>
+        <span className="calls-count">{countLabel}</span>
+        <ChevronDown size={14} className="calls-chevron" />
+      </button>
+      {open && (
+        <ol className="calls-list">
+          {shown.map((c) => {
+            const facts = [callTypeLabel(c.call_type), callDuration(c), c.questions ? `${c.questions} question${c.questions > 1 ? 's' : ''}` : '', c.talk_me_pct !== null ? `parole ${Math.round(c.talk_me_pct)} %` : ''].filter(Boolean);
+            return (
+              <li key={c.call_id} className="call">
+                <div className="call-meta">
+                  <time dateTime={new Date(c.started_at).toISOString()}>{callDate(c.started_at)}</time>
+                  {c.practice && <span className="chip accent call-badge">Entraînement</span>}
+                  <span className="call-facts">{facts.join(' · ')}</span>
+                </div>
+                {c.title && <div className="call-title">{c.title}</div>}
+                {c.summary && (
+                  <p className="call-summary" title={c.summary}>
+                    {c.summary}
+                  </p>
+                )}
+                {c.actions.length > 0 && (
+                  <ul className="call-actions" aria-label="Actions à faire">
+                    {c.actions.slice(0, 5).map((a, i) => (
+                      <li key={i}>{a}</li>
+                    ))}
+                  </ul>
+                )}
+                {c.report_path && (
+                  <button type="button" className="btn sm ghost call-open" onClick={() => onOpenReport(c.report_path!)} title={c.report_path}>
+                    <FileText size={12} /> Ouvrir le compte rendu
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {open && calls.length > 3 && (
+        <button type="button" className="calls-more" onClick={() => setAll((v) => !v)}>
+          {all ? 'Afficher moins' : `Afficher les ${calls.length - 3} plus anciens`}
+        </button>
+      )}
+    </section>
+  );
+}
+
 export function App() {
   const [state, setState] = useState<AppState | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -46,6 +175,10 @@ export function App() {
   const [env, setEnv] = useState<EnvCheck | null>(null);
   const refreshEnv = useCallback(() => api.checkEnv().then(setEnv).catch(() => undefined), []);
   const [profile, setProfile] = useState<ProfileInfo | null>(null);
+  const [souffleurOk, setSouffleurOk] = useState<boolean | null>(null);
+  const [showGuide, setShowGuide] = useState(false);
+  const refreshSouffleur = useCallback(() => api.souffleurAvailable().then(setSouffleurOk).catch(() => setSouffleurOk(null)), []);
+  const [calls, setCalls] = useState<{ jobId: string; list: SouffleurCall[] } | null>(null);
   const [, setTick] = useState(0);
   const toastTimer = useRef<number | null>(null);
 
@@ -68,10 +201,15 @@ export function App() {
     });
     void api.getProfile().then((p) => setProfile({ ...p, content: '' }));
     void refreshEnv();
-    const onFocus = () => void refreshEnv();
+    void refreshSouffleur();
+    // Souffleur may have been installed meanwhile: its availability is checked again when the window comes back.
+    const onFocus = () => {
+      void refreshEnv();
+      void refreshSouffleur();
+    };
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
-  }, [refresh, refreshEnv]);
+  }, [refresh, refreshEnv, refreshSouffleur]);
 
   useEffect(() => {
     const off = api.onProgress((e: ProgressEvent) => {
@@ -158,6 +296,37 @@ export function App() {
   }, []);
 
   const job = useMemo(() => state?.jobs.find((j) => j.id === selectedId) ?? null, [state, selectedId]);
+  const jobId = job?.id ?? null;
+
+  // Souffleur calls of the open job: read on selection and each time the window gets focus back (a call just ended).
+  useEffect(() => {
+    if (!jobId) return;
+    let alive = true;
+    const load = () =>
+      void api
+        .souffleurCalls(jobId)
+        .then((list) => alive && setCalls({ jobId, list }))
+        .catch(() => alive && setCalls({ jobId, list: [] }));
+    load();
+    window.addEventListener('focus', load);
+    return () => {
+      alive = false;
+      window.removeEventListener('focus', load);
+    };
+  }, [jobId]);
+  const jobCalls = calls && calls.jobId === jobId ? calls.list : [];
+
+  const openSouffleur = async (action: SouffleurAction, id: string) => {
+    try {
+      const r = await api.openSouffleur(action, id);
+      if (!r.ok) {
+        showToast(r.error, true);
+        void refreshSouffleur();
+      }
+    } catch (e) {
+      showToast(`Impossible d’ouvrir Souffleur : ${cleanError(e)}`, true);
+    }
+  };
   const prog = job ? progress[job.id] : undefined;
   const busy = !!prog;
   const running = useMemo(() => Object.fromEntries(Object.entries(progress).map(([id, p]) => [id, p.task])), [progress]);
@@ -424,14 +593,9 @@ export function App() {
                   <h1>{meta?.title || job.title || 'Nouvelle annonce'}</h1>
                   <div className="company">{meta?.company || job.company || 'Entreprise à préciser'}</div>
                 </div>
-                <div className="row">
-                  {/* Souffleur (live call copilot): opens with this application preselected and starts the call */}
-                  <a className="btn sm primary" href={`souffleur://call?job=${encodeURIComponent(job.id)}`} target="_blank" rel="noreferrer" title="Lancer le copilote d’appel Souffleur pour ce poste">
-                    <Mic size={12} /> Souffleur
-                  </a>
-                  <a className="btn sm" href={`souffleur://prep?job=${encodeURIComponent(job.id)}`} target="_blank" rel="noreferrer" title="Préparer l’appel dans Souffleur (documents, type d’appel, test)">
-                    Préparer l’appel
-                  </a>
+                <div className="row job-header-actions">
+                  {/* Souffleur (live call copilot): opened through main, which validates the action and builds the URL */}
+                  <SouffleurButtons job={job} available={souffleurOk} onOpen={(action) => void openSouffleur(action, job.id)} onGuide={() => setShowGuide(true)} />
                   {job.source_url && (
                     <a className="btn sm" href={job.source_url} target="_blank" rel="noreferrer">
                       <ExternalLink size={12} /> Annonce
@@ -445,6 +609,7 @@ export function App() {
                 </div>
               </header>
               {meta && <JobFacts meta={meta} />}
+              <CallsSection key={job.id} calls={jobCalls} onOpenReport={(p) => void api.openPath(p).catch((e) => showToast(`Compte rendu introuvable : ${cleanError(e)}`, true))} />
 
               {prog && (
                 <div className="progress" role="status">
@@ -556,6 +721,7 @@ export function App() {
         </div>
       </main>
       )}
+      {showGuide && <SouffleurGuide onClose={() => setShowGuide(false)} />}
       {showSettings && state && <SettingsModal settings={state.settings} onSave={saveSettings} onClose={() => setShowSettings(false)} />}
       {showProfile && state && <ProfileSetup settings={state.settings} selectedJobId={selectedId} onSettingsChanged={async () => { await refresh(); void api.getProfile().then((p) => setProfile({ ...p, content: '' })); }} onClose={() => setShowProfile(false)} />}
       {toast && (

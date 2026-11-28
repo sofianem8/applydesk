@@ -412,6 +412,19 @@ export function createMockApi(): ApplyDeskApi {
       };
     },
     async loginClaude() {},
+    async souffleurAvailable() {
+      return true;
+    },
+    async openSouffleur() {
+      return { ok: true as const };
+    },
+    async souffleurCalls(jobId: string) {
+      const now = Date.now();
+      return [
+        { call_id: 'mock-2', job_id: jobId, title: 'Entretien RH', call_type: 'rh', practice: false, started_at: now - 2 * 86400000, ended_at: now - 2 * 86400000 + 2460000, duration_s: 2460, questions: 9, talk_me_pct: 54, report_path: '/tmp/Compte rendu.md', summary: 'Échange cordial avec la responsable RH : parcours, motivations et prétentions salariales. Le poste est ouvert à cause d’une création d’équipe ; deuxième entretien technique probable la semaine prochaine.', actions: ['Envoyer le mail de remerciement', 'Préparer l’étude de cas technique'] },
+        { call_id: 'mock-1', job_id: jobId, title: 'Entraînement', call_type: 'technique', practice: true, started_at: now - 5 * 86400000, ended_at: null, duration_s: 900, questions: 5, talk_me_pct: 71, report_path: null, summary: '', actions: [] },
+      ];
+    },
     async openPath() {},
     async revealPath() {},
     async openInObsidian() {},

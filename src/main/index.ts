@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { JOB_STATUS_LABELS } from '@shared/types';
@@ -6,6 +6,7 @@ import type { Job, ProfileInfo, ProfileSyncResult, Settings, WatchCriteria, Watc
 import { askProfileQuestions, composeProfile, importProfileDocument, saveQuestionnaire } from './profile';
 import { localDay, precisionLine, syncPrecisionSection } from './precisions';
 import { createJobFromFinding, importJobFromUrl, runWatch, startWatchScheduler } from './watch';
+import { denyDangerousPermissions } from './watch/generic';
 import { startMailWatch } from './mail';
 import { startExpress } from './express';
 import { startApplyFeature } from './apply';
@@ -16,13 +17,15 @@ import { getJob, getSettings, getWatch, loadState, newId, onJobClosed, removeJob
 import { trashJobFolders } from './dossier';
 import { writeTrackingNote } from './vault';
 import { sendTestAlert } from './alert';
+import { openSouffleur, souffleurAvailable, souffleurCalls } from './souffleur';
 
 let win: BrowserWindow | null = null;
 
 /** Seuls les liens web et mailto partent vers le système : un lien file:, smb: ou d'un schéma d'application venu d'une page ou d'une réponse du modèle n'est jamais ouvert. */
 function openExternalSafe(url: string): void {
-  // souffleur: links open the Souffleur live-call copilot on an application (souffleur://call?job=<id>)
-  if (typeof url === 'string' && /^(https?|mailto|souffleur):/i.test(url)) void shell.openExternal(url).catch(() => undefined);
+  // souffleur: is deliberately absent: it starts a call with audio and screen capture, so it only opens through the
+  // dedicated souffleur:open IPC (Souffleur buttons of a job), never from a rendered link (posting, watch finding, model answer).
+  if (typeof url === 'string' && /^(https?|mailto):/i.test(url)) void shell.openExternal(url).catch(() => undefined);
 }
 
 /** Fichiers que shell.openPath exécuterait au lieu de les afficher : jamais ouverts sur demande de l'interface (les chemins viennent en partie du modèle). */
@@ -108,6 +111,11 @@ function createWindow(): void {
     if (sameApp) return;
     e.preventDefault();
     openExternalSafe(url);
+  });
+  // sub-frames (iframes of rendered content): never an application scheme such as souffleur:
+  wc.on('will-frame-navigate', (e) => {
+    if (e.isMainFrame) return;
+    if (!/^(https?:|about:blank|data:|blob:|file:)/i.test(e.url)) e.preventDefault();
   });
   win.on('closed', () => {
     win = null;
@@ -318,6 +326,10 @@ function registerIpc(): void {
     return setWatch({ ...w, findings: w.findings.map((f) => (f.id === id ? { ...f, status } : f)) });
   });
   ipcMain.handle('watch:create-job', (_e, findingId: string) => createJobFromFinding(win, findingId));
+  // ---- Souffleur (live-call copilot): availability, validated launch, read-only call history
+  ipcMain.handle('souffleur:available', () => souffleurAvailable());
+  ipcMain.handle('souffleur:open', (_e, action: unknown, jobId: unknown) => openSouffleur(action, jobId));
+  ipcMain.handle('souffleur:calls', (_e, jobId: unknown) => souffleurCalls(jobId));
   ipcMain.handle('shell:open', async (_e, p: string) => {
     if (typeof p !== 'string' || !path.isAbsolute(p)) throw new Error('Chemin invalide.');
     if (EXECUTABLE_EXT.test(p)) throw new Error(`Ouverture refusée : ${path.basename(p)} est un fichier exécutable. Affiche-le dans le Finder pour l’ouvrir toi-même.`);
@@ -401,6 +413,9 @@ function startApp(): void {
   app.on('before-quit', () => killAllClaude());
   void app.whenReady().then(() => {
     nativeTheme.themeSource = 'system';
+    // default session of the main window: an iframe (rendered posting, preview) never hands a link to the OS
+    // (souffleur:// starts a call) nor reaches the microphone or the screen
+    denyDangerousPermissions(session.defaultSession);
     buildMenu();
     registerIpc();
     createWindow();

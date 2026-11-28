@@ -32,7 +32,8 @@ export function normalizeUrl(u: string): string {
   if (!s) return '';
   try {
     const url = new URL(s);
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') return s.replace(/#.*$/, '').replace(/\/+$/, '');
+    // only web postings: an application scheme (souffleur:, file:, javascript:…) found on a page is never kept
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
     url.protocol = 'https:';
     url.hash = '';
     url.hostname = url.hostname.toLowerCase().replace(/^www\./, '');
@@ -40,6 +41,7 @@ export function normalizeUrl(u: string): string {
     url.searchParams.sort();
     return url.toString().replace(/\?$/, '').replace(/\/+$/, '');
   } catch {
+    if (!/^https?:\/\//i.test(s)) return '';
     return s.replace(/#.*$/, '').replace(/^http:\/\//i, 'https://').replace(/\/+$/, '');
   }
 }
@@ -156,7 +158,25 @@ export function isReferenceOnly(title: string): boolean {
   return /^[A-Z0-9][A-Z0-9/._ -]{3,40}$/.test(title.trim()) && /\d/.test(title) && !/\s[a-z]/.test(title);
 }
 
-export function parseRss(xml: string): ListingItem[] {
+/** Absolute web URL of a feed link: relative ('/jobs/1'), protocol-relative ('//site.fr/…') or schemeless ('www.site.fr/…'). */
+export function resolveFeedLink(link: string, baseUrl?: string): string {
+  const s = (link ?? '').trim();
+  if (!s) return '';
+  if (/^[a-z][a-z0-9+.-]*:/i.test(s) && !/^https?:/i.test(s)) return ''; // application scheme (souffleur:, javascript:…)
+  if (/^https?:\/\//i.test(s)) return s;
+  // 'www.site.fr/job' (or 'site.fr/job' without a base to resolve against) is a host, not a relative path
+  if (/^www\./i.test(s) || (!baseUrl && /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(\/|$)/i.test(s))) return `https://${s}`;
+  if (baseUrl) {
+    try {
+      return new URL(s, baseUrl).toString();
+    } catch {
+      /* invalid base: dropped below */
+    }
+  }
+  return s.startsWith('//') ? `https:${s}` : s;
+}
+
+export function parseRss(xml: string, baseUrl?: string): ListingItem[] {
   const items: ListingItem[] = [];
   const re = /<item\b[^>]*>([\s\S]*?)<\/item>/gi;
   let m: RegExpExecArray | null;
@@ -182,7 +202,7 @@ export function parseRss(xml: string): ListingItem[] {
     }
     const facts = [grades.length ? `Grade : ${grades.join(' – ')}` : '', contract ? `Contrat : ${contract}` : '', reference ? `Réf. ${reference}` : ''].filter(Boolean).join(' · ');
     items.push({
-      url: normalizeUrl(link),
+      url: normalizeUrl(resolveFeedLink(link, baseUrl)),
       title,
       company: employer.find((e) => !/directorate|direction/i.test(e)) ?? employer[0] ?? companyFromDescription(descText),
       location: city.join(', '),
@@ -199,7 +219,7 @@ export function parseRss(xml: string): ListingItem[] {
 export async function fetchRss(url: string): Promise<ListingItem[]> {
   const { text } = await fetchText(url, { headers: { Accept: 'application/rss+xml, application/xml, text/xml, */*' } });
   if (!/<rss\b|<feed\b|<item\b/i.test(text)) throw new Error('La réponse n’est pas un flux RSS (page HTML ou vérification anti-robot ?)');
-  return parseRss(text);
+  return parseRss(text, url);
 }
 
 /** Detail page of an RSS item: main content as text (certaines pages publiques répondent to a browser User-Agent). */
