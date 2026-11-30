@@ -223,9 +223,13 @@ export function SitesCard({ sites, findings, busySiteId, running, onSave, onChec
                       <button className="btn sm" disabled={running} title="Vérifier ce site maintenant" onClick={() => onCheck(s.id)}>
                         {busySiteId === s.id ? <span className="spinner" style={{ width: 12, height: 12 }} /> : <RefreshCw size={12} />} Vérifier
                       </button>
-                      {antiRobot && (
-                        <button className="btn sm" title="Ouvre le site dans une fenêtre de l’app pour passer la vérification humaine ; la session est partagée avec la veille" onClick={() => onOpenInApp(s.id)}>
-                          <AppWindow size={12} /> Ouvrir dans l’app
+                      {(antiRobot || s.kind === 'generic') && (
+                        <button
+                          className={antiRobot ? 'btn sm primary' : 'btn sm'}
+                          title="Ouvre le site dans une fenêtre de l’app (même session que la veille) : passer une vérification anti-robot ou accepter les cookies, puis relancer « Vérifier »"
+                          onClick={() => onOpenInApp(s.id)}
+                        >
+                          <AppWindow size={12} /> {antiRobot ? 'Ouvrir dans l’app' : 'Ouvrir'}
                         </button>
                       )}
                       <button
