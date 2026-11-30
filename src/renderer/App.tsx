@@ -364,6 +364,44 @@ export function App() {
     });
   };
 
+  /** Postings waiting in the « Tout évaluer » queue (evaluated one after the other, the next one starts when the previous ends). */
+  const [evalQueue, setEvalQueue] = useState<string[]>([]);
+  const evalQueueRef = useRef<string[]>([]);
+  const queueBusy = useRef(false);
+  const setQueue = (ids: string[]) => {
+    evalQueueRef.current = ids;
+    setEvalQueue(ids);
+  };
+
+  const evaluateAll = async (ids: string[]) => {
+    const fresh = ids.filter((id) => !evalQueueRef.current.includes(id));
+    if (!fresh.length) return;
+    setQueue([...evalQueueRef.current, ...fresh]);
+    showToast(`${fresh.length} annonce${fresh.length > 1 ? 's' : ''} ajoutée${fresh.length > 1 ? 's' : ''} à la file d’évaluation.`);
+    if (queueBusy.current) return;
+    queueBusy.current = true;
+    let ok = 0;
+    let failed = 0;
+    try {
+      while (evalQueueRef.current.length) {
+        const id = evalQueueRef.current[0];
+        const r = await evaluate(id, true);
+        setQueue(evalQueueRef.current.filter((x) => x !== id));
+        if (r === 'ok') ok++;
+        else failed++;
+        if (r === 'no-profile') {
+          const left = evalQueueRef.current.length;
+          setQueue([]);
+          showToast(`Évaluations arrêtées : aucune source de profil.${left ? ` ${left} annonce${left > 1 ? 's' : ''} non évaluée${left > 1 ? 's' : ''}.` : ''}`, true);
+          return;
+        }
+      }
+      showToast(`Évaluations terminées : ${ok} réussie${ok > 1 ? 's' : ''}${failed ? `, ${failed} en échec (ouvre l’annonce pour relancer)` : ''}.`, failed > 0);
+    } finally {
+      queueBusy.current = false;
+    }
+  };
+
   /** Saves the precisions of an offer, then mirrors those flagged « Dans la fiche » into the Obsidian profile sheet. */
   const persistAnswers = async (jobId: string, answers: Answer[], okText: string) => {
     patchJob(await api.updateJob(jobId, { answers }));
@@ -431,19 +469,29 @@ export function App() {
     }
   };
 
-  const evaluate = async (id: string) => {
-    setTab('evaluation');
+  /** Evaluates one posting. In a batch (« Tout évaluer ») the open tab is left alone and the caller sums up the results. */
+  const evaluate = async (id: string, batch = false): Promise<'ok' | 'error' | 'no-profile'> => {
+    if (!batch) {
+      setTab('evaluation');
+      // started by hand: no need to evaluate it again from the queue
+      if (evalQueueRef.current.includes(id)) setQueue(evalQueueRef.current.filter((x) => x !== id));
+    }
     setProgress((p) => ({ ...p, [id]: { task: 'evaluate', message: 'Démarrage…', startedAt: Date.now() } }));
     try {
       const updated = await api.evaluate(id);
       patchJob(updated);
       void api.getProfile().then((p) => setProfile({ ...p, content: '' }));
-      showToast(`Évaluation terminée : ${updated.evaluations[0]?.derived.overall ?? '?'} / 100`);
+      if (!batch) showToast(`Évaluation terminée : ${updated.evaluations[0]?.derived.overall ?? '?'} / 100`);
+      return 'ok';
     } catch (e) {
       const msg = cleanError(e);
-      showToast(msg, true);
-      setTab('annonce');
-      if (/Aucune source de profil/i.test(msg)) setShowProfile(true);
+      const noProfile = /Aucune source de profil/i.test(msg);
+      if (!batch) {
+        showToast(msg, true);
+        setTab('annonce');
+      }
+      if (noProfile) setShowProfile(true);
+      return noProfile ? 'no-profile' : 'error';
     } finally {
       setProgress((p) => {
         const { [id]: _d, ...rest } = p;
@@ -499,7 +547,7 @@ export function App() {
 
   return (
     <div className="app">
-      <Sidebar jobs={state?.jobs ?? []} selectedId={view === 'jobs' ? selectedId : null} onSelect={(id) => { setView('jobs'); setSelectedId(id); }} onNew={() => { setView('jobs'); void newJob(); }} onSettings={() => setShowSettings(true)} onProfile={() => setShowProfile(true)} profile={profile ? { ...profile, exists: hasProfile } : null} watchActive={view === 'watch'} onWatch={() => setView('watch')} dashboardActive={view === 'dashboard'} onDashboard={() => setView('dashboard')} mailActive={view === 'mail'} onMail={() => setView('mail')} mailPending={mailPending} running={running} onAbandonAll={(ids, label) => void abandonAll(ids, label)} />
+      <Sidebar jobs={state?.jobs ?? []} selectedId={view === 'jobs' ? selectedId : null} onSelect={(id) => { setView('jobs'); setSelectedId(id); }} onNew={() => { setView('jobs'); void newJob(); }} onSettings={() => setShowSettings(true)} onProfile={() => setShowProfile(true)} profile={profile ? { ...profile, exists: hasProfile } : null} watchActive={view === 'watch'} onWatch={() => setView('watch')} dashboardActive={view === 'dashboard'} onDashboard={() => setView('dashboard')} mailActive={view === 'mail'} onMail={() => setView('mail')} mailPending={mailPending} running={running} onAbandonAll={(ids, label) => void abandonAll(ids, label)} onEvaluateAll={(ids) => void evaluateAll(ids)} queued={evalQueue} />
       {view === 'dashboard' && state ? (
         <DashboardView jobs={state.jobs} watch={state.watch} onOpenJob={(id) => { setView('jobs'); setSelectedId(id); setTab('annonce'); }} />
       ) : view === 'mail' && state ? (

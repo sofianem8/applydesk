@@ -3133,13 +3133,16 @@ select.select {
 /* section header: fold button + « Tout abandonner » for the sections still waiting for a decision */
 .job-group-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
+  justify-content: flex-end;
   gap: 4px;
 }
 
+/* the title keeps its full width; when two actions do not fit beside it, they move to a line of their own */
 .job-group-head .job-group-title {
-  flex: 1;
-  min-width: 0;
+  flex: 1 0 auto;
+  min-width: max-content;
 }
 
 .jg-clear {

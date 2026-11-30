@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { Archive, BriefcaseBusiness, ChevronRight, LayoutDashboard, Mail, Plus, Radar, Search, Settings, UserRound, X } from 'lucide-react';
+import { Archive, BriefcaseBusiness, Sparkles, ChevronRight, LayoutDashboard, Mail, Plus, Radar, Search, Settings, UserRound, X } from 'lucide-react';
 import type { TaskKind } from '@shared/types';
 import type { Job, JobStatus, ProfileInfo } from '@shared/types';
 import { JOB_STATUS_LABELS } from '@shared/types';
@@ -66,6 +66,8 @@ export function Sidebar({
   mailPending,
   running = {},
   onAbandonAll,
+  onEvaluateAll,
+  queued = [],
 }: {
   jobs: Job[];
   selectedId: string | null;
@@ -85,6 +87,10 @@ export function Sidebar({
   running?: Record<string, TaskKind>;
   /** moves the given postings (one whole section, as displayed) to « Abandonné » */
   onAbandonAll: (ids: string[], label: string) => void;
+  /** queues every given posting for evaluation, one after the other */
+  onEvaluateAll: (ids: string[]) => void;
+  /** postings waiting in the evaluation queue */
+  queued?: string[];
 }) {
   const [q, setQ] = useState('');
   const [collapsed, setCollapsed] = useState<Set<GroupKey>>(loadCollapsed);
@@ -192,6 +198,8 @@ export function Sidebar({
         {groups.map((g) => {
           // a posting with an AI task in flight keeps its place: its result is still coming
           const clearable = CLEARABLE.has(g.status) ? g.items.filter((j) => !running[j.id]).map((j) => j.id) : [];
+          // « À évaluer »: every posting with a text, not already being evaluated or waiting in the queue
+          const evaluable = g.status === 'nouveau' ? g.items.filter((j) => j.posting.trim() && !running[j.id] && !queued.includes(j.id)).map((j) => j.id) : [];
           const label = g.status === 'express' ? 'CV express' : JOB_STATUS_LABELS[g.status];
           return (
           <div key={g.status}>
@@ -210,6 +218,21 @@ export function Sidebar({
               {collapsed.has(g.status) && !searching && g.items.some((j) => running[j.id]) && <span className="jg-running" title="Traitement en cours dans cette section" />}
               <ChevronRight size={12} className="jg-chevron" />
             </button>
+            {evaluable.length > 0 && (
+              <button
+                type="button"
+                className="jg-clear"
+                onClick={() => {
+                  if (evaluable.length > 1 && !window.confirm(`Évaluer ${evaluable.length} annonces, l’une après l’autre ? Chaque évaluation est un appel à Claude.`)) return;
+                  onEvaluateAll(evaluable);
+                }}
+                title={`Évaluer ${evaluable.length === 1 ? 'cette annonce' : `ces ${evaluable.length} annonces`}, l’une après l’autre (les annonces sans texte sont ignorées)`}
+                aria-label={`Tout évaluer dans « ${label} »`}
+              >
+                <Sparkles size={12} />
+                Tout évaluer
+              </button>
+            )}
             {clearable.length > 0 && (
               <button
                 type="button"
@@ -227,6 +250,7 @@ export function Sidebar({
               const ev = j.evaluations[0];
               const score = ev?.derived.overall;
               const task = running[j.id];
+              const waiting = !task && queued.includes(j.id);
               return (
                 <button
                   key={j.id}
@@ -240,6 +264,8 @@ export function Sidebar({
                     <span className="ji-title">{j.title || 'Annonce sans titre'}</span>
                     {task ? (
                       <span className="ji-sub ji-running">{RUNNING_LABEL[task] ?? 'Traitement en cours'}…</span>
+                    ) : waiting ? (
+                      <span className="ji-sub ji-running">En attente d’évaluation…</span>
                     ) : (
                       <span className="ji-sub">
                         {j.company || 'Entreprise à préciser'}{g.status === 'express' ? ` · ${JOB_STATUS_LABELS[j.status]}` : ''} · {formatDate(j.created_at)}
