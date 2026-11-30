@@ -157,7 +157,7 @@ export function criteriaBlock(c: WatchCriteria): string {
 }
 
 export function sitesBlock(sites: WatchSite[]): string {
-  return sites.map((s) => `- ${s.name} (${s.kind}) → ${s.notes.trim() || '(pas de note)'}`).join('\n') || '(aucun site)';
+  return sites.map((s) => `- ${s.name} (${s.kind}${s.aggregator ? ', agrégateur multi-employeurs' : ''}) → ${s.notes.trim() || '(pas de note)'}`).join('\n') || '(aucun site)';
 }
 
 function cell(s: string): string {

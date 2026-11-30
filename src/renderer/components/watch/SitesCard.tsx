@@ -12,8 +12,8 @@ const KIND_HELP: Record<WatchSite['kind'], string> = {
   generic: 'Toute autre page de résultats : rendue dans une fenêtre cachée, liens d’offres repérés par heuristique.',
 };
 
-type Draft = Pick<WatchSite, 'name' | 'url' | 'kind' | 'notes'> & { link_pattern: string; public_sector: boolean; events: boolean };
-const EMPTY: Draft = { name: '', url: '', kind: 'generic', notes: '', link_pattern: '', public_sector: false, events: false };
+type Draft = Pick<WatchSite, 'name' | 'url' | 'kind' | 'notes'> & { link_pattern: string; public_sector: boolean; events: boolean; aggregator: boolean };
+const EMPTY: Draft = { name: '', url: '', kind: 'generic', notes: '', link_pattern: '', public_sector: false, events: false, aggregator: false };
 
 function patternError(p: string): string | null {
   if (!p.trim()) return null;
@@ -86,6 +86,10 @@ function SiteForm({ draft, onChange, onSubmit, onCancel, submitLabel }: { draft:
         <input type="checkbox" checked={draft.events} onChange={(e) => onChange({ ...draft, events: e.target.checked })} />
         <span className="small">Événements de recrutement (journées de recrutement, salons, forums) : relever la date, le lieu et la date limite d’inscription, rappeler avant, ne jamais évaluer comme une offre</span>
       </label>
+      <label className="row" style={{ gap: 6, margin: '-4px 0 10px', cursor: 'pointer' }}>
+        <input type="checkbox" checked={draft.aggregator} onChange={(e) => onChange({ ...draft, aggregator: e.target.checked })} />
+        <span className="small">Agrégateur / site d’annonces (plusieurs employeurs, offres souvent reprises des sites carrières) : l’employeur est lu dans l’annonce et les offres déjà vues ailleurs sont masquées comme doublons</span>
+      </label>
       <div className="row">
         <button className="btn sm primary" disabled={!valid} onClick={onSubmit}>
           {submitLabel}
@@ -128,7 +132,7 @@ export function SitesCard({ sites, findings, busySiteId, running, onSave, onChec
             setDraft(EMPTY);
           }}
           onSubmit={() => {
-            void onSave([...sites, { id: newSiteId(), name: draft.name.trim(), url: draft.url.trim(), kind: draft.kind, notes: draft.notes.trim(), link_pattern: draft.link_pattern.trim() || undefined, public_sector: draft.public_sector || undefined, events: draft.events || undefined, enabled: true, last_checked_at: null, last_error: null, last_count: 0 }]);
+            void onSave([...sites, { id: newSiteId(), name: draft.name.trim(), url: draft.url.trim(), kind: draft.kind, notes: draft.notes.trim(), link_pattern: draft.link_pattern.trim() || undefined, public_sector: draft.public_sector || undefined, events: draft.events || undefined, aggregator: draft.aggregator || undefined, enabled: true, last_checked_at: null, last_error: null, last_count: 0 }]);
             setAdding(false);
             setDraft(EMPTY);
           }}
@@ -175,7 +179,7 @@ export function SitesCard({ sites, findings, busySiteId, running, onSave, onChec
                         submitLabel="Enregistrer"
                         onCancel={() => setEditingId(null)}
                         onSubmit={() => {
-                          update(s.id, { name: edit.name.trim(), url: edit.url.trim(), kind: edit.kind, notes: edit.notes.trim(), link_pattern: edit.link_pattern.trim() || undefined, public_sector: edit.public_sector || undefined, events: edit.events || undefined });
+                          update(s.id, { name: edit.name.trim(), url: edit.url.trim(), kind: edit.kind, notes: edit.notes.trim(), link_pattern: edit.link_pattern.trim() || undefined, public_sector: edit.public_sector || undefined, events: edit.events || undefined, aggregator: edit.aggregator || undefined });
                           setEditingId(null);
                         }}
                       />
@@ -206,6 +210,11 @@ export function SitesCard({ sites, findings, busySiteId, running, onSave, onChec
                         Événements
                       </span>
                     )}
+                    {s.aggregator && (
+                      <span className="chip" title="Site d’annonces multi-employeurs : doublons avec les sites carrières masqués">
+                        Agrégateur
+                      </span>
+                    )}
                   </td>
                   <td className="sub" style={{ whiteSpace: 'nowrap' }}>{s.last_checked_at ? formatDateTime(s.last_checked_at) : 'jamais'}</td>
                   <td className="num">{s.last_checked_at ? s.last_count : '—'}</td>
@@ -224,7 +233,7 @@ export function SitesCard({ sites, findings, busySiteId, running, onSave, onChec
                         title="Modifier"
                         onClick={() => {
                           setEditingId(s.id);
-                          setEdit({ name: s.name, url: s.url, kind: s.kind, notes: s.notes, link_pattern: s.link_pattern ?? '', public_sector: !!s.public_sector, events: !!s.events });
+                          setEdit({ name: s.name, url: s.url, kind: s.kind, notes: s.notes, link_pattern: s.link_pattern ?? '', public_sector: !!s.public_sector, events: !!s.events, aggregator: !!s.aggregator });
                         }}
                       >
                         <Pencil size={14} />

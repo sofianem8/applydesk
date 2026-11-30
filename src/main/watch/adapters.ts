@@ -24,6 +24,27 @@ const WORKDAY_MAX = 200;
 // ---------------------------------------------------------------------------------------------- helpers
 
 /**
+ * Job boards that link one posting through many tracking URLs (sponsored / organic / search position): one URL per
+ * posting id, so it is seen once. Indeed: the `jk` (or `vjk`) parameter on any path (/viewjob, /rc/clk, /pagead/clk);
+ * LinkedIn: the numeric id of /jobs/view/<slug>-<id> (or `currentJobId`). Null for other sites.
+ */
+function jobBoardCanonical(url: URL): string | null {
+  const host = url.hostname;
+  if (/(^|\.)indeed\.[a-z.]+$/.test(host)) {
+    const jk = url.searchParams.get('jk') ?? url.searchParams.get('vjk');
+    if (jk && /^[0-9a-f]{8,32}$/i.test(jk)) return `https://${host}/viewjob?jk=${jk.toLowerCase()}`;
+    return null;
+  }
+  if (/(^|\.)linkedin\.com$/.test(host)) {
+    const m = url.pathname.match(/\/jobs\/view\/(?:[^/]*?-)?(\d{6,})\/?$/) ?? url.pathname.match(/\/jobs\/view\/(\d{6,})/);
+    const id = m?.[1] ?? url.searchParams.get('currentJobId');
+    if (id && /^\d{6,}$/.test(id)) return `https://linkedin.com/jobs/view/${id}`;
+    return null;
+  }
+  return null;
+}
+
+/**
  * Canonical form used to decide whether a posting was already seen: https, lower-case host without www,
  * no hash, no tracking parameters (utm_*, fbclid, gclid, mc_*), sorted query, no trailing slash.
  */
@@ -37,6 +58,8 @@ export function normalizeUrl(u: string): string {
     url.protocol = 'https:';
     url.hash = '';
     url.hostname = url.hostname.toLowerCase().replace(/^www\./, '');
+    const board = jobBoardCanonical(url);
+    if (board) return board;
     for (const k of [...url.searchParams.keys()]) if (/^(utm_|fbclid|gclid|mc_)/i.test(k)) url.searchParams.delete(k);
     url.searchParams.sort();
     return url.toString().replace(/\?$/, '').replace(/\/+$/, '');
@@ -236,6 +259,7 @@ export interface WorkdayTarget {
   site: string;      // Global_Experienced_Careers
   locale: string;    // '' or 'en-US'
   searchText: string;
+  facets?: Record<string, string[]>; // other query parameters of the search page (Workday facets: locationMainGroup…)
 }
 
 /** "https://<tenant>.wd<N>.myworkdayjobs.com/[<locale>/]<site>?q=<text>" → tenant, site, searchText. */
@@ -248,7 +272,11 @@ export function parseWorkdayUrl(url: string): WorkdayTarget {
   if (segs[0] && /^[a-z]{2}-[A-Z]{2}$/.test(segs[0])) locale = segs.shift() as string;
   const site = segs[0];
   if (!/myworkdayjobs\.com$/i.test(host) || !site) throw new Error('URL Workday non reconnue (attendu : https://<tenant>.wd<N>.myworkdayjobs.com/<site>?q=…)');
-  return { host, tenant, site, locale, searchText: u.searchParams.get('q') ?? '' };
+  // the other query parameters of a filtered search page (locationMainGroup, locationCountry, jobFamilyGroup…) are
+  // Workday facets: passed to the API as they are
+  const facets: Record<string, string[]> = {};
+  for (const k of new Set(u.searchParams.keys())) if (k !== 'q' && !/^(utm_|source$|lang$)/i.test(k)) facets[k] = u.searchParams.getAll(k);
+  return { host, tenant, site, locale, searchText: u.searchParams.get('q') ?? '', facets };
 }
 
 /** "Posted 2 Days Ago" / "Posted Today" / "Posted Yesterday" / "Posted 30+ Days Ago" → ISO date (approximate). */
@@ -291,7 +319,7 @@ export async function fetchWorkday(url: string, maxItems = WORKDAY_MAX): Promise
     const { text } = await fetchText(api, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ appliedFacets: {}, limit: WORKDAY_PAGE, offset, searchText: t.searchText }),
+      body: JSON.stringify({ appliedFacets: t.facets ?? {}, limit: WORKDAY_PAGE, offset, searchText: t.searchText }),
     });
     const data = JSON.parse(text) as { total?: number; jobPostings?: WorkdayPosting[] };
     // certains sites ne donnent `total` que sur la première page (0 ensuite) : on garde celui de la première page,

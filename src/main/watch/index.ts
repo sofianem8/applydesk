@@ -142,6 +142,12 @@ function buildJob(site: WatchSite | undefined, finding: WatchFinding, posting: s
 
 // ---------------------------------------------------------------------------------------------- run
 
+/** Names that stand for no employer: job-board sites (until the triage reads the real employer in the row). */
+function boardNames(sites: WatchSite[] = getWatch().sites): Set<string> {
+  return new Set(sites.filter((s) => s.aggregator).map((s) => s.name));
+}
+
+
 async function checkSite(site: WatchSite, summary: WatchRunSummary, toTriage: Array<{ finding: WatchFinding; site: WatchSite }>): Promise<void> {
   const criteria = getWatch().criteria;
   try {
@@ -175,7 +181,7 @@ async function checkSite(site: WatchSite, summary: WatchRunSummary, toTriage: Ar
       // on an event listing, « du 16.11 jusqu'au 20.11 » is the event, not a deadline: the triage / page reading give the registration deadline
       const deadline = site.events ? null : it.deadline ?? extractDeadline(it.snippet);
       // the same posting already seen elsewhere (other site, other language, re-listing): recorded, hidden, not triaged
-      const dup = findDuplicate({ key, site_id: site.id, title: it.title, company: it.company || site.name, reference, deadline, posted_at: it.posted_at }, [...fresh, ...all]);
+      const dup = findDuplicate({ key, site_id: site.id, title: it.title, company: it.company || site.name, reference, deadline, posted_at: it.posted_at }, [...fresh, ...all], new Date(), boardNames());
       const excluded = dup ? null : excludedBy(criteria, it.title);
       const f: WatchFinding = {
         ...(firstPass ? { backlog: true } : {}),
@@ -302,6 +308,22 @@ async function triageNew(toTriage: Array<{ finding: WatchFinding; site: WatchSit
       };
     });
     if (extraSources.size) st.findings = st.findings.map((f) => (extraSources.has(f.id) ? { ...f, also_on: [...(f.also_on ?? []), ...extraSources.get(f.id)!] } : f));
+    // second look once the triage has read the employer (job boards give it only in the row): the same posting seen
+    // earlier on the employer's site or on another board is hidden before any evaluation
+    const boards = boardNames(st.sites);
+    for (const f of st.findings) {
+      if (!res.decisions.has(f.id) || f.decision !== 'match' || f.duplicate_of || f.job_id) continue;
+      const dup = findDuplicate({ key: f.key ?? f.url, site_id: f.site_id, title: f.title, company: f.company, reference: f.reference ?? '', deadline: f.deadline ?? null, posted_at: f.posted_at }, st.findings.filter((x) => x.id !== f.id && x.first_seen_at <= f.first_seen_at && !(res.decisions.has(x.id) && x.first_seen_at === f.first_seen_at && x.id > f.id)), new Date(), boards);
+      if (!dup) continue;
+      matches--;
+      dups++;
+      f.decision = 'no_match';
+      f.decision_reason = `doublon de « ${dup.title} »`;
+      f.duplicate_of = dup.id;
+      f.match_basis = 'aucun';
+      f.status = 'ignored';
+      dup.also_on = [...(dup.also_on ?? []), { site_id: f.site_id, url: f.url }];
+    }
   });
   summary.matches += matches;
   addLog(
@@ -408,7 +430,7 @@ async function enrichMatches(runDir: string): Promise<void> {
   mutate((st) => {
     for (const f of st.findings) {
       if (!res.details.has(f.id) || f.duplicate_of) continue;
-      const dup = findDuplicate({ key: f.key ?? f.url, site_id: f.site_id, title: f.title, company: f.company, reference: f.reference ?? '', deadline: f.deadline ?? null, posted_at: f.posted_at }, st.findings.filter((x) => x.id !== f.id && x.first_seen_at <= f.first_seen_at));
+      const dup = findDuplicate({ key: f.key ?? f.url, site_id: f.site_id, title: f.title, company: f.company, reference: f.reference ?? '', deadline: f.deadline ?? null, posted_at: f.posted_at }, st.findings.filter((x) => x.id !== f.id && x.first_seen_at <= f.first_seen_at), new Date(), boardNames(st.sites));
       if (!dup) continue;
       f.duplicate_of = dup.id;
       f.status = f.job_id ? f.status : 'ignored';

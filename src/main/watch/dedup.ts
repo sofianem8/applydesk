@@ -127,6 +127,69 @@ export function jaccard(a: Set<string>, b: Set<string>): number {
   return inter / (a.size + b.size - inter);
 }
 
+// Words that say nothing about who the employer is: legal forms, « careers / jobs » suffixes of site names, country.
+const EMPLOYER_NOISE = new Set(
+  'sa sarl sas sca scs secs asbl ltd llc llp plc inc corp co gmbh ag se nv bv spa srl lp group groupe holding holdings international internationale global europe european luxembourg lux france belgique belgium germany deutschland suisse switzerland offres offre jobs job careers career carrieres carriere emploi emplois recrutement recruitment vacancies opportunities opportunites postes experienced juniors junior'.split(' '),
+);
+
+/**
+ * Distinctive words of an employer name: what follows « — » / « – » (site names such as « Acme — offres ») is dropped,
+ * then legal forms, « jobs / careers » words and the country. « Acme Luxembourg — Juniors » → {acme}.
+ */
+export function employerTokens(name: string): Set<string> {
+  const head = (name ?? '').split(/\s[—–]\s/)[0];
+  return new Set([...titleTokens(head)].filter((w) => !EMPLOYER_NOISE.has(w)));
+}
+
+// Sector words: shared by many employers (« Banque du Nord » / « Banque Martin »), so never enough alone.
+const EMPLOYER_SECTOR = new Set(
+  'banque bank banking assurance assurances insurance life vie capital asset assets management gestion fund funds fonds investment investments investissement partners associes consulting conseil advisory services service solutions technologies technology digital financial finance private wealth'.split(' '),
+);
+
+/**
+ * Same employer. With distinctive words on both sides: one set holds at least half of the other (« Acme » vs
+ * « Acme Tax & Consulting »). When one name is only sector words (« Banque du Nord »), the names must be equal.
+ */
+export function sameEmployerName(a: string, b: string): boolean {
+  const x = employerTokens(a);
+  const y = employerTokens(b);
+  if (!x.size || !y.size) return false;
+  const dx = new Set([...x].filter((w) => !EMPLOYER_SECTOR.has(w)));
+  const dy = new Set([...y].filter((w) => !EMPLOYER_SECTOR.has(w)));
+  if (!dx.size || !dy.size) return x.size === y.size && [...x].every((w) => y.has(w));
+  let inter = 0;
+  for (const w of dx) if (dy.has(w)) inter++;
+  return inter > 0 && inter / Math.min(dx.size, dy.size) >= 0.5 && inter / Math.max(dx.size, dy.size) >= 0.34;
+}
+
+/** Title words minus generic place / work-mode words (« Power Platform Developer - Luxembourg » vs « Power Platform Developer »). */
+const TITLE_PLACE = new Set(['luxembourg', 'lux', 'france', 'belgique', 'belgium', 'germany', 'suisse', 'switzerland', 'remote', 'hybrid', 'hybride', 'teletravail']);
+function titleWords(title: string): Set<string> {
+  const toks = titleTokens(title);
+  const kept = new Set([...toks].filter((w) => !TITLE_PLACE.has(w)));
+  return kept.size >= 2 ? kept : toks;
+}
+
+// Words that make two otherwise equal titles two postings: level, internship, required language.
+const DISTINCT_WORDS = new Set(
+  'senior junior jr sr lead principal chief head manager director directeur associate assistant intern internship interns stage stagiaire trainee graduate apprenti alternant alternance working student werkstudent phd ii iii iv german french english dutch luxembourgish speaker speaking allemand anglais francais luxembourgeois germanophone francophone anglophone'.split(' '),
+);
+
+/** The words one title has and the other lacks hold a level / internship / language word. */
+function differsInKind(a: Set<string>, b: Set<string>): boolean {
+  for (const w of a) if (!b.has(w) && DISTINCT_WORDS.has(w)) return true;
+  for (const w of b) if (!a.has(w) && DISTINCT_WORDS.has(w)) return true;
+  return false;
+}
+
+/** One title is the other plus at most two words (job boards add the team or the sector). */
+function nearlyContained(a: Set<string>, b: Set<string>): boolean {
+  const [small, big] = a.size <= b.size ? [a, b] : [b, a];
+  if (small.size < 3 || big.size - small.size > 2) return false;
+  for (const w of small) if (!big.has(w)) return false;
+  return true;
+}
+
 export interface DupCandidate {
   key: string;
   site_id: string;
@@ -152,13 +215,16 @@ function dayDiff(a: string | null | undefined, b: string | null | undefined): nu
 /**
  * The finding the candidate repeats, or null. Conservative on purpose (a missed duplicate is shown twice, a false one
  * hides a real posting): same reference; or near-identical title (Jaccard ≥ 0.85, at least two words) from the same
- * employer or with the same deadline. On the same site, a repeated title only counts with the same deadline or
- * publication dates close together (a re-advertisement months later is a new posting).
+ * employer or with the same deadline. Across sites, the same employer also accepts one title plus at most two words
+ * (job boards add the team or the sector), never when the difference is a level, an internship or a language. On the same site, a repeated title only counts with
+ * the same deadline or publication dates close together (a re-advertisement months later is a new posting).
+ * `unknownEmployers`: names that are no employer (job boards: their site name stands in until the triage reads the
+ * real one), never used to say « same employer ».
  */
-export function findDuplicate(c: DupCandidate, pool: WatchFinding[], now = new Date()): WatchFinding | null {
+export function findDuplicate(c: DupCandidate, pool: WatchFinding[], now = new Date(), unknownEmployers: Set<string> = new Set()): WatchFinding | null {
   const ref = normRef(c.reference);
-  const toks = titleTokens(c.title);
-  const comp = titleTokens(c.company);
+  const toks = titleWords(c.title);
+  const cComp = unknownEmployers.has(c.company) ? '' : c.company;
   for (const f of pool) {
     if (f.duplicate_of) continue;
     if ((f.key ?? f.url) === c.key) continue;
@@ -169,18 +235,24 @@ export function findDuplicate(c: DupCandidate, pool: WatchFinding[], now = new D
       if (ref === fRef) return f;
       continue; // two different references: two different notices, whatever the titles
     }
-    const ft = titleTokens(f.title);
-    if (toks.size < 2 || ft.size < 2 || jaccard(toks, ft) < DUP_TITLE_MIN) continue;
+    const ft = titleWords(f.title);
+    if (toks.size < 2 || ft.size < 2) continue;
+    const sim = jaccard(toks, ft);
+    if (sim < DUP_TITLE_MIN && !nearlyContained(toks, ft)) continue;
+    const fComp = unknownEmployers.has(f.company) ? '' : f.company;
     const sameDeadline = !!c.deadline && !!f.deadline && c.deadline === f.deadline;
-    const fc = titleTokens(f.company);
-    const sameEmployer = comp.size > 0 && fc.size > 0 ? jaccard(comp, fc) >= 0.5 : false;
+    const sameEmployer = !!cComp && !!fComp && sameEmployerName(cComp, fComp);
+    const bothUnknown = !employerTokens(cComp).size && !employerTokens(fComp).size;
     if (c.site_id === f.site_id) {
+      if (sim < DUP_TITLE_MIN) continue;
       const close = dayDiff(c.posted_at, f.posted_at);
-      if (sameDeadline || (close != null && close <= SAME_SITE_POSTED_DAYS && (sameEmployer || (!comp.size && !fc.size)))) return f;
+      if (sameDeadline || (close != null && close <= SAME_SITE_POSTED_DAYS && (sameEmployer || bothUnknown))) return f;
       continue;
     }
     if (c.deadline && f.deadline && c.deadline !== f.deadline) continue;
-    if (sameDeadline || sameEmployer) return f;
+    if (differsInKind(toks, ft)) continue;
+    if (sameEmployer) return f;
+    if (sameDeadline && sim >= DUP_TITLE_MIN) return f;
   }
   return null;
 }

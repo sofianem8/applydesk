@@ -454,6 +454,7 @@ export interface WatchSite {
   link_pattern?: string;             // 'generic' only: regular expression the posting links must match (default: /job/, /offre, /poste…)
   public_sector?: boolean;           // competitions / public employer: the triage extracts deadline, grade and subject
   events?: boolean;                  // recruiting events (job days, fairs, forums, open evenings): findings are events, never evaluated as postings
+  aggregator?: boolean;              // job board listing many employers (offers often reposted from career sites): its name is never taken as the employer
 }
 
 /** offre = a vacancy, concours = competition / selection procedure (reserve list, exams), evenement = recruiting event (job day, fair, forum). */
