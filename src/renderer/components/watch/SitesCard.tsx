@@ -12,8 +12,8 @@ const KIND_HELP: Record<WatchSite['kind'], string> = {
   generic: 'Toute autre page de résultats : rendue dans une fenêtre cachée, liens d’offres repérés par heuristique.',
 };
 
-type Draft = Pick<WatchSite, 'name' | 'url' | 'kind' | 'notes'> & { link_pattern: string; public_sector: boolean; events: boolean; aggregator: boolean };
-const EMPTY: Draft = { name: '', url: '', kind: 'generic', notes: '', link_pattern: '', public_sector: false, events: false, aggregator: false };
+type Draft = Pick<WatchSite, 'name' | 'url' | 'kind' | 'notes'> & { link_pattern: string; public_sector: boolean; events: boolean; aggregator: boolean; needs_access: boolean };
+const EMPTY: Draft = { name: '', url: '', kind: 'generic', notes: '', link_pattern: '', public_sector: false, events: false, aggregator: false, needs_access: false };
 
 function patternError(p: string): string | null {
   if (!p.trim()) return null;
@@ -90,6 +90,10 @@ function SiteForm({ draft, onChange, onSubmit, onCancel, submitLabel }: { draft:
         <input type="checkbox" checked={draft.aggregator} onChange={(e) => onChange({ ...draft, aggregator: e.target.checked })} />
         <span className="small">Agrégateur / site d’annonces (plusieurs employeurs, offres souvent reprises des sites carrières) : l’employeur est lu dans l’annonce et les offres déjà vues ailleurs sont masquées comme doublons</span>
       </label>
+      <label className="row" style={{ gap: 6, margin: '-4px 0 10px', cursor: 'pointer' }}>
+        <input type="checkbox" checked={draft.needs_access} onChange={(e) => onChange({ ...draft, needs_access: e.target.checked })} />
+        <span className="small">À ouvrir à la main : le site demande une vérification anti-robot, des cookies ou une connexion (bouton « Ouvrir », filtre « À ouvrir »)</span>
+      </label>
       <div className="row">
         <button className="btn sm primary" disabled={!valid} onClick={onSubmit}>
           {submitLabel}
@@ -108,7 +112,14 @@ export function SitesCard({ sites, findings, busySiteId, running, onSave, onChec
   const [editingId, setEditingId] = useState<string | null>(null);
   const [edit, setEdit] = useState<Draft>(EMPTY);
 
+  const [onlyBlocked, setOnlyBlocked] = useState(false);
+
   const update = (id: string, patch: Partial<WatchSite>) => void onSave(sites.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+  // the human check may block the listing (site.last_error) or only the posting pages (finding.error)
+  const antiRobotOf = (s: WatchSite) => (!!s.last_error && ANTI_ROBOT_RE.test(s.last_error)) || findings.some((f) => f.site_id === s.id && !!f.error && ANTI_ROBOT_RE.test(f.error));
+  const needsUser = (s: WatchSite) => s.needs_access || antiRobotOf(s);
+  const blockedCount = sites.filter((s) => s.enabled && needsUser(s)).length;
+  const shown = onlyBlocked ? sites.filter(needsUser) : sites;
 
   return (
     <Card
@@ -117,9 +128,20 @@ export function SitesCard({ sites, findings, busySiteId, running, onSave, onChec
       collapseKey="watch.sites"
       hint={sites.length ? `${sites.filter((x) => x.enabled).length} actif(s) sur ${sites.length}` : undefined}
       actions={
-        <button className="btn sm" onClick={() => setAdding((a) => !a)}>
-          <Plus size={12} /> Ajouter un site
-        </button>
+        <div className="row" style={{ gap: 6 }}>
+          {(blockedCount > 0 || onlyBlocked) && (
+            <button
+              className={onlyBlocked ? 'btn sm primary' : 'btn sm'}
+              title="Sites à ouvrir une fois dans l’app (vérification anti-robot, cookies ou connexion) avant que la veille puisse les lire"
+              onClick={() => setOnlyBlocked((v) => !v)}
+            >
+              <AppWindow size={12} /> {onlyBlocked ? 'Tous les sites' : `À ouvrir (${blockedCount})`}
+            </button>
+          )}
+          <button className="btn sm" onClick={() => setAdding((a) => !a)}>
+            <Plus size={12} /> Ajouter un site
+          </button>
+        </div>
       }
     >
       {adding && (
@@ -132,7 +154,7 @@ export function SitesCard({ sites, findings, busySiteId, running, onSave, onChec
             setDraft(EMPTY);
           }}
           onSubmit={() => {
-            void onSave([...sites, { id: newSiteId(), name: draft.name.trim(), url: draft.url.trim(), kind: draft.kind, notes: draft.notes.trim(), link_pattern: draft.link_pattern.trim() || undefined, public_sector: draft.public_sector || undefined, events: draft.events || undefined, aggregator: draft.aggregator || undefined, enabled: true, last_checked_at: null, last_error: null, last_count: 0 }]);
+            void onSave([...sites, { id: newSiteId(), name: draft.name.trim(), url: draft.url.trim(), kind: draft.kind, notes: draft.notes.trim(), link_pattern: draft.link_pattern.trim() || undefined, public_sector: draft.public_sector || undefined, events: draft.events || undefined, aggregator: draft.aggregator || undefined, needs_access: draft.needs_access || undefined, enabled: true, last_checked_at: null, last_error: null, last_count: 0 }]);
             setAdding(false);
             setDraft(EMPTY);
           }}
@@ -161,9 +183,8 @@ export function SitesCard({ sites, findings, busySiteId, running, onSave, onChec
             </tr>
           </thead>
           <tbody>
-            {[...sites].sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' })).map((s) => {
-              // the human check may block the listing (site.last_error) or only the posting pages (finding.error)
-              const antiRobot = (!!s.last_error && ANTI_ROBOT_RE.test(s.last_error)) || findings.some((f) => f.site_id === s.id && !!f.error && ANTI_ROBOT_RE.test(f.error));
+            {[...shown].sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' })).map((s) => {
+              const antiRobot = antiRobotOf(s);
               return (
                 <tr key={s.id} style={{ opacity: s.enabled ? 1 : 0.6 }}>
                   <td>
@@ -179,7 +200,7 @@ export function SitesCard({ sites, findings, busySiteId, running, onSave, onChec
                         submitLabel="Enregistrer"
                         onCancel={() => setEditingId(null)}
                         onSubmit={() => {
-                          update(s.id, { name: edit.name.trim(), url: edit.url.trim(), kind: edit.kind, notes: edit.notes.trim(), link_pattern: edit.link_pattern.trim() || undefined, public_sector: edit.public_sector || undefined, events: edit.events || undefined, aggregator: edit.aggregator || undefined });
+                          update(s.id, { name: edit.name.trim(), url: edit.url.trim(), kind: edit.kind, notes: edit.notes.trim(), link_pattern: edit.link_pattern.trim() || undefined, public_sector: edit.public_sector || undefined, events: edit.events || undefined, aggregator: edit.aggregator || undefined, needs_access: edit.needs_access || undefined });
                           setEditingId(null);
                         }}
                       />
@@ -223,13 +244,13 @@ export function SitesCard({ sites, findings, busySiteId, running, onSave, onChec
                       <button className="btn sm" disabled={running} title="Vérifier ce site maintenant" onClick={() => onCheck(s.id)}>
                         {busySiteId === s.id ? <span className="spinner" style={{ width: 12, height: 12 }} /> : <RefreshCw size={12} />} Vérifier
                       </button>
-                      {(antiRobot || s.kind === 'generic') && (
+                      {(antiRobot || s.needs_access || s.kind === 'generic') && (
                         <button
-                          className={antiRobot ? 'btn sm primary' : 'btn sm'}
+                          className={antiRobot || s.needs_access ? 'btn sm primary' : 'btn sm'}
                           title="Ouvre le site dans une fenêtre de l’app (même session que la veille) : passer une vérification anti-robot ou accepter les cookies, puis relancer « Vérifier »"
                           onClick={() => onOpenInApp(s.id)}
                         >
-                          <AppWindow size={12} /> {antiRobot ? 'Ouvrir dans l’app' : 'Ouvrir'}
+                          <AppWindow size={12} /> {antiRobot || s.needs_access ? 'Ouvrir dans l’app' : 'Ouvrir'}
                         </button>
                       )}
                       <button
@@ -237,7 +258,7 @@ export function SitesCard({ sites, findings, busySiteId, running, onSave, onChec
                         title="Modifier"
                         onClick={() => {
                           setEditingId(s.id);
-                          setEdit({ name: s.name, url: s.url, kind: s.kind, notes: s.notes, link_pattern: s.link_pattern ?? '', public_sector: !!s.public_sector, events: !!s.events, aggregator: !!s.aggregator });
+                          setEdit({ name: s.name, url: s.url, kind: s.kind, notes: s.notes, link_pattern: s.link_pattern ?? '', public_sector: !!s.public_sector, events: !!s.events, aggregator: !!s.aggregator, needs_access: !!s.needs_access });
                         }}
                       >
                         <Pencil size={14} />

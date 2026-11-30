@@ -455,6 +455,7 @@ export interface WatchSite {
   public_sector?: boolean;           // competitions / public employer: the triage extracts deadline, grade and subject
   events?: boolean;                  // recruiting events (job days, fairs, forums, open evenings): findings are events, never evaluated as postings
   aggregator?: boolean;              // job board listing many employers (offers often reposted from career sites): its name is never taken as the employer
+  needs_access?: boolean;            // known to need the user once in a visible window (anti-robot check, cookies, sign-in) before the hidden window can read it
 }
 
 /** offre = a vacancy, concours = competition / selection procedure (reserve list, exams), evenement = recruiting event (job day, fair, forum). */
