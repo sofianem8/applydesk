@@ -137,7 +137,8 @@ const EMPLOYER_NOISE = new Set(
  * then legal forms, « jobs / careers » words and the country. « Acme Luxembourg — Juniors » → {acme}.
  */
 export function employerTokens(name: string): Set<string> {
-  const head = (name ?? '').split(/\s[—–]\s/)[0];
+  // « Acme (cabinet de conseil), bureau de Strassen » → « Acme »: what is in brackets or after a comma is the office or a gloss
+  const head = (name ?? '').split(/\s[—–]\s/)[0].replace(/\([^)]*\)/g, ' ').split(',')[0];
   return new Set([...titleTokens(head)].filter((w) => !EMPLOYER_NOISE.has(w)));
 }
 
@@ -147,8 +148,9 @@ const EMPLOYER_SECTOR = new Set(
 );
 
 /**
- * Same employer. With distinctive words on both sides: one set holds at least half of the other (« Acme » vs
- * « Acme Tax & Consulting »). When one name is only sector words (« Banque du Nord »), the names must be equal.
+ * Same employer. With distinctive words on both sides: one set holds the other (« Acme » vs « Acme IT Services &
+ * Engineering ») or at least half of it (« Acme Tax » vs « Acme Consulting »). When one name is only sector words
+ * (« Banque du Nord »), the names must be equal.
  */
 export function sameEmployerName(a: string, b: string): boolean {
   const x = employerTokens(a);
@@ -159,6 +161,7 @@ export function sameEmployerName(a: string, b: string): boolean {
   if (!dx.size || !dy.size) return x.size === y.size && [...x].every((w) => y.has(w));
   let inter = 0;
   for (const w of dx) if (dy.has(w)) inter++;
+  if (inter > 0 && inter === Math.min(dx.size, dy.size)) return true;
   return inter > 0 && inter / Math.min(dx.size, dy.size) >= 0.5 && inter / Math.max(dx.size, dy.size) >= 0.34;
 }
 
@@ -172,7 +175,7 @@ function titleWords(title: string): Set<string> {
 
 // Words that make two otherwise equal titles two postings: level, internship, required language.
 const DISTINCT_WORDS = new Set(
-  'senior junior jr sr lead principal chief head manager director directeur associate assistant intern internship interns stage stagiaire trainee graduate apprenti alternant alternance working student werkstudent phd ii iii iv german french english dutch luxembourgish speaker speaking allemand anglais francais luxembourgeois germanophone francophone anglophone'.split(' '),
+  'vie senior junior jr sr lead principal chief head manager director directeur associate assistant intern internship interns stage stagiaire trainee graduate apprenti alternant alternance working student werkstudent phd ii iii iv german french english dutch luxembourgish speaker speaking allemand anglais francais luxembourgeois germanophone francophone anglophone'.split(' '),
 );
 
 /** The words one title has and the other lacks hold a level / internship / language word. */
@@ -198,6 +201,48 @@ export interface DupCandidate {
   reference: string;
   deadline: string | null;
   posted_at: string | null;
+  /** Where the posting is (several offices of one employer publish the same title: never one posting). */
+  location?: string;
+  /** When the candidate was first seen (default: now); stands in for a missing publication date. */
+  seen_at?: string;
+  /** Public-sector and event sites: one title is often several vacancies (grades) or dates there. */
+  strict?: boolean;
+}
+
+// Words of a title that name no job (« Acme — liste d'offres », « Vacancy in ECB »): such a title is a bad reading.
+const GENERIC_TITLE = new Set('liste list offres offre offers offer emploi emplois jobs job vacancy vacancies poste postes position positions opening openings careers carrieres recrutement nouvelle new publie aujourd hui hier'.split(' '));
+
+/**
+ * The title says nothing beyond the employer's name and generic words, or is a whole card read as a title (more
+ * than 14 words, « Publié aujourd'hui Stage … Publié il y a 5 jours Directeur … »): never compared.
+ */
+function genericTitle(title: string, company: string): boolean {
+  if (titleTokens(title).size > 14 || /publi[ée]e?s?\s+(?:aujourd|hier|il y a)|posted\s+(?:today|yesterday|\d+\s+days?\s+ago)/i.test(title)) return true;
+  const emp = employerTokens(company);
+  const all = titleTokens(company);
+  let left = 0;
+  for (const w of titleTokens(title)) if (!emp.has(w) && !all.has(w) && !GENERIC_TITLE.has(w) && !EMPLOYER_NOISE.has(w)) left++;
+  return left < 2;
+}
+
+/** A reference worth comparing: at least four characters, one digit (« G » read off a page is no reference). */
+function usableRef(r: string): string {
+  return r.length >= 4 && /\d/.test(r) ? r : '';
+}
+
+// Words of a location that do not tell two offices apart.
+const PLACE_NOISE = new Set('remote hybrid hybride teletravail onsite site office bureau city ville region area grand duche duchy county'.split(' '));
+function placeTokens(loc: string | undefined): Set<string> {
+  return new Set([...titleTokens(loc ?? '')].filter((w) => !PLACE_NOISE.has(w) && !/^\d+$/.test(w)));
+}
+
+/** Both locations are given and share no word (« Suède » vs « Pologne »): two postings. */
+function differentPlaces(a: string | undefined, b: string | undefined): boolean {
+  const x = placeTokens(a);
+  const y = placeTokens(b);
+  if (!x.size || !y.size) return false;
+  for (const w of x) if (y.has(w)) return false;
+  return true;
 }
 
 const DUP_TITLE_MIN = 0.85;
@@ -222,21 +267,23 @@ function dayDiff(a: string | null | undefined, b: string | null | undefined): nu
  * real one), never used to say « same employer ».
  */
 export function findDuplicate(c: DupCandidate, pool: WatchFinding[], now = new Date(), unknownEmployers: Set<string> = new Set()): WatchFinding | null {
-  const ref = normRef(c.reference);
+  const ref = usableRef(normRef(c.reference));
   const toks = titleWords(c.title);
   const cComp = unknownEmployers.has(c.company) ? '' : c.company;
+  const cGeneric = genericTitle(c.title, c.company);
   for (const f of pool) {
     if (f.duplicate_of) continue;
     if ((f.key ?? f.url) === c.key) continue;
     const age = dayDiff(f.first_seen_at, now.toISOString());
     if (age != null && age > DUP_WINDOW_DAYS) continue;
-    const fRef = normRef(f.reference ?? '');
+    const fRef = usableRef(normRef(f.reference ?? ''));
     if (ref && fRef) {
       if (ref === fRef) return f;
       continue; // two different references: two different notices, whatever the titles
     }
     const ft = titleWords(f.title);
     if (toks.size < 2 || ft.size < 2) continue;
+    if (cGeneric || genericTitle(f.title, f.company)) continue;
     const sim = jaccard(toks, ft);
     if (sim < DUP_TITLE_MIN && !nearlyContained(toks, ft)) continue;
     const fComp = unknownEmployers.has(f.company) ? '' : f.company;
@@ -245,7 +292,12 @@ export function findDuplicate(c: DupCandidate, pool: WatchFinding[], now = new D
     const bothUnknown = !employerTokens(cComp).size && !employerTokens(fComp).size;
     if (c.site_id === f.site_id) {
       if (sim < DUP_TITLE_MIN) continue;
-      const close = dayDiff(c.posted_at, f.posted_at);
+      if (differentPlaces(c.location, f.location) || differsInKind(toks, ft)) continue;
+      // public sector, events: one title can be several vacancies (grades) or dates, only the reference says « same »
+      if (c.strict) continue;
+      // without a publication date (LinkedIn, Indeed, Greenhouse…), the day the posting was first seen stands in:
+      // job boards re-list the same posting under a new id every few days
+      const close = dayDiff(c.posted_at ?? c.seen_at ?? now.toISOString(), f.posted_at ?? f.first_seen_at);
       if (sameDeadline || (close != null && close <= SAME_SITE_POSTED_DAYS && (sameEmployer || bothUnknown))) return f;
       continue;
     }
@@ -255,4 +307,48 @@ export function findDuplicate(c: DupCandidate, pool: WatchFinding[], now = new D
     if (sameDeadline && sim >= DUP_TITLE_MIN) return f;
   }
   return null;
+}
+
+const REPEAT_RECENT_DAYS = 30;
+
+/**
+ * Duplicates among findings already recorded (left by an older, stricter rule or by two runs of the triage): pairs
+ * { id, dup_of }. The posting kept is the one with an application, then the one that fits, then the first seen;
+ * a finding with an application is never hidden. Only findings seen in the last 30 days are looked at.
+ */
+export function findRepeats(
+  findings: WatchFinding[],
+  now = new Date(),
+  unknownEmployers: Set<string> = new Set(),
+  strictSites: Set<string> = new Set(),
+): Array<{ id: string; dup_of: string }> {
+  const nowMs = now.getTime();
+  const ageDays = (f: WatchFinding) => (nowMs - new Date(f.first_seen_at).getTime()) / 86_400_000;
+  const rank = (f: WatchFinding) => (f.job_id ? 0 : f.decision === 'match' && f.status !== 'ignored' ? 1 : f.decision === 'match' ? 2 : 3);
+  const pool = findings
+    .filter((f) => !f.duplicate_of && ageDays(f) <= DUP_WINDOW_DAYS)
+    .sort((a, b) => rank(a) - rank(b) || a.first_seen_at.localeCompare(b.first_seen_at));
+  const byWord = new Map<string, WatchFinding[]>();
+  const out: Array<{ id: string; dup_of: string }> = [];
+  for (const f of pool) {
+    const words = titleWords(f.title);
+    if (!f.job_id && ageDays(f) <= REPEAT_RECENT_DAYS && words.size >= 2) {
+      const seen = new Set<WatchFinding>();
+      for (const w of words) for (const k of byWord.get(w) ?? []) seen.add(k);
+      const dup = seen.size
+        ? findDuplicate(
+            { key: f.key ?? f.url, site_id: f.site_id, title: f.title, company: f.company, reference: f.reference ?? '', deadline: f.deadline ?? null, posted_at: f.posted_at, location: f.location, seen_at: f.first_seen_at, strict: strictSites.has(f.site_id) },
+            [...seen],
+            now,
+            unknownEmployers,
+          )
+        : null;
+      if (dup) {
+        out.push({ id: f.id, dup_of: dup.id });
+        continue;
+      }
+    }
+    for (const w of words) byWord.set(w, [...(byWord.get(w) ?? []), f]);
+  }
+  return out;
 }

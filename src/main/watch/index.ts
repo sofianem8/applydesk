@@ -9,8 +9,8 @@ import { composeProfile } from '../profile';
 import { getJob, getSettings, getWatch, newId, runsDir, setWatch, upsertJob } from '../store';
 import { fetchDetailPlain, fetchEightfoldDetail, fetchListingPlain, fetchWorkdayDetail, isEightfoldUrl, normalizeUrl, type ListingItem } from './adapters';
 import { CHALLENGE_MESSAGE, fetchGenericDetail, fetchGenericListing, fetchGenericPage, openSiteWindow } from './generic';
-import { excludedBy, isUnavailableError, triageItems, type KnownFinding, type TriageInput, type TriageResult } from './triage';
-import { daysUntil, extractDeadline, extractReference, findDuplicate } from './dedup';
+import { CALIBRATION_MAX, excludedBy, isUnavailableError, triageItems, type CalibrationSample, type KnownFinding, type TriageInput, type TriageResult } from './triage';
+import { daysUntil, extractDeadline, extractReference, findDuplicate, findRepeats } from './dedup';
 import { detailsFor, type DetailsInput } from './details';
 import { precheckPosting, precheckReason, sameJobJudged } from './precheck';
 
@@ -142,11 +142,43 @@ function buildJob(site: WatchSite | undefined, finding: WatchFinding, posting: s
 
 // ---------------------------------------------------------------------------------------------- run
 
+/** Sites where one title is often several vacancies or dates (public sector, events): only a reference proves a repeat. */
+function strictSites(sites: WatchSite[] = getWatch().sites): Set<string> {
+  return new Set(sites.filter((s) => s.public_sector || s.events).map((s) => s.id));
+}
+
 /** Names that stand for no employer: job-board sites (until the triage reads the real employer in the row). */
 function boardNames(sites: WatchSite[] = getWatch().sites): Set<string> {
   return new Set(sites.filter((s) => s.aggregator).map((s) => s.name));
 }
 
+/**
+ * Hides the duplicates already in the list (same posting re-listed under a new id, or seen on two sites before the
+ * rule caught it): the copy becomes « doublon de … », the posting kept lists it under « aussi sur ». Returns the count.
+ */
+export function dedupeExisting(): number {
+  const w = getWatch();
+  const pairs = findRepeats(w.findings, new Date(), boardNames(w.sites), strictSites(w.sites));
+  if (!pairs.length) return 0;
+  const dupOf = new Map(pairs.map((p) => [p.id, p.dup_of]));
+  mutate((st) => {
+    const byId = new Map(st.findings.map((f) => [f.id, f]));
+    for (const [id, origId] of dupOf) {
+      const f = byId.get(id);
+      const orig = byId.get(origId);
+      if (!f || !orig || f.job_id || f.duplicate_of) continue;
+      f.duplicate_of = orig.id;
+      f.decision = 'no_match';
+      f.decision_reason = `doublon de « ${orig.title} »`;
+      f.match_basis = 'aucun';
+      f.status = 'ignored';
+      if (f.url !== orig.url && !(orig.also_on ?? []).some((x) => x.url === f.url)) orig.also_on = [...(orig.also_on ?? []), { site_id: f.site_id, url: f.url }];
+      for (const x of f.also_on ?? []) if (x.url !== orig.url && !(orig.also_on ?? []).some((y) => y.url === x.url)) orig.also_on = [...(orig.also_on ?? []), x];
+    }
+  });
+  addLog(`${pairs.length} doublon(s) déjà dans la liste masqué(s) (même offre republiée ou vue sur plusieurs sites).`);
+  return pairs.length;
+}
 
 async function checkSite(site: WatchSite, summary: WatchRunSummary, toTriage: Array<{ finding: WatchFinding; site: WatchSite }>): Promise<void> {
   const criteria = getWatch().criteria;
@@ -181,7 +213,7 @@ async function checkSite(site: WatchSite, summary: WatchRunSummary, toTriage: Ar
       // on an event listing, « du 16.11 jusqu'au 20.11 » is the event, not a deadline: the triage / page reading give the registration deadline
       const deadline = site.events ? null : it.deadline ?? extractDeadline(it.snippet);
       // the same posting already seen elsewhere (other site, other language, re-listing): recorded, hidden, not triaged
-      const dup = findDuplicate({ key, site_id: site.id, title: it.title, company: it.company || site.name, reference, deadline, posted_at: it.posted_at }, [...fresh, ...all], new Date(), boardNames());
+      const dup = findDuplicate({ key, site_id: site.id, title: it.title, company: it.company || site.name, reference, deadline, posted_at: it.posted_at, location: it.location, strict: !!(site.events || site.public_sector) }, [...fresh, ...all], new Date(), boardNames());
       const excluded = dup ? null : excludedBy(criteria, it.title);
       const f: WatchFinding = {
         ...(firstPass ? { backlog: true } : {}),
@@ -260,7 +292,13 @@ async function triageNew(toTriage: Array<{ finding: WatchFinding; site: WatchSit
     /* no profile: the triage falls back on the search criteria */
   }
   if (!profile.trim()) addLog('Aucun profil disponible : le tri ne juge que la recherche (renseigne le profil pour repérer les offres compatibles hors mots-clés).');
-  const res = await triageItems(getSettings(), w.criteria, w.sites, inputs, runDir, addLog, profile, known);
+  // postings already fully evaluated: their triage fit next to the final score, so the triage predicts the evaluation's scale
+  const calibration: CalibrationSample[] = w.findings
+    .filter((f) => f.fit != null && f.score != null && f.score >= 10 && f.kind !== 'evenement' && !f.duplicate_of)
+    .sort((a, b) => b.first_seen_at.localeCompare(a.first_seen_at))
+    .slice(0, CALIBRATION_MAX)
+    .map((f) => ({ site: siteNames.get(f.site_id) ?? '', title: f.title, company: f.company, fit: f.fit!, score: f.score! }));
+  const res = await triageItems(getSettings(), w.criteria, w.sites, inputs, runDir, addLog, profile, known, calibration);
   let matches = 0;
   let profileOnly = 0;
   let deferred = 0;
@@ -313,7 +351,7 @@ async function triageNew(toTriage: Array<{ finding: WatchFinding; site: WatchSit
     const boards = boardNames(st.sites);
     for (const f of st.findings) {
       if (!res.decisions.has(f.id) || f.decision !== 'match' || f.duplicate_of || f.job_id) continue;
-      const dup = findDuplicate({ key: f.key ?? f.url, site_id: f.site_id, title: f.title, company: f.company, reference: f.reference ?? '', deadline: f.deadline ?? null, posted_at: f.posted_at }, st.findings.filter((x) => x.id !== f.id && x.first_seen_at <= f.first_seen_at && !(res.decisions.has(x.id) && x.first_seen_at === f.first_seen_at && x.id > f.id)), new Date(), boards);
+      const dup = findDuplicate({ key: f.key ?? f.url, site_id: f.site_id, title: f.title, company: f.company, reference: f.reference ?? '', deadline: f.deadline ?? null, posted_at: f.posted_at, location: f.location, seen_at: f.first_seen_at, strict: strictSites(st.sites).has(f.site_id) }, st.findings.filter((x) => x.id !== f.id && x.first_seen_at <= f.first_seen_at && !(res.decisions.has(x.id) && x.first_seen_at === f.first_seen_at && x.id > f.id)), new Date(), boards);
       if (!dup) continue;
       matches--;
       dups++;
@@ -430,7 +468,7 @@ async function enrichMatches(runDir: string): Promise<void> {
   mutate((st) => {
     for (const f of st.findings) {
       if (!res.details.has(f.id) || f.duplicate_of) continue;
-      const dup = findDuplicate({ key: f.key ?? f.url, site_id: f.site_id, title: f.title, company: f.company, reference: f.reference ?? '', deadline: f.deadline ?? null, posted_at: f.posted_at }, st.findings.filter((x) => x.id !== f.id && x.first_seen_at <= f.first_seen_at), new Date(), boardNames(st.sites));
+      const dup = findDuplicate({ key: f.key ?? f.url, site_id: f.site_id, title: f.title, company: f.company, reference: f.reference ?? '', deadline: f.deadline ?? null, posted_at: f.posted_at, location: f.location, seen_at: f.first_seen_at, strict: strictSites(st.sites).has(f.site_id) }, st.findings.filter((x) => x.id !== f.id && x.first_seen_at <= f.first_seen_at), new Date(), boardNames(st.sites));
       if (!dup) continue;
       f.duplicate_of = dup.id;
       f.status = f.job_id ? f.status : 'ignored';
@@ -739,6 +777,7 @@ export async function runWatch(win: BrowserWindow | null, siteId?: string): Prom
         addLog(`Lecture des détails impossible : ${errMsg(e)}`);
       }
     }
+    dedupeExisting();
     notifyNewMatches();
     if (claudeDown) addLog('Claude indisponible : aucune évaluation lancée sur les correspondances issues de la règle des mots-clés ; elles attendent la prochaine vérification.');
     else await processQueued(summary, runDir);
@@ -897,6 +936,11 @@ export function startWatchScheduler(getWin: () => BrowserWindow | null): void {
     if (!site) throw new Error('Site introuvable');
     openSiteWindow(site.url, site.name);
   });
+  try {
+    if (!getWatch().running) dedupeExisting();
+  } catch (e) {
+    addLog(`Doublons : nettoyage impossible — ${errMsg(e)}`);
+  }
   const launchedAt = Date.now();
   let lastReminderCheck = 0;
   let lastFailureAt = 0;

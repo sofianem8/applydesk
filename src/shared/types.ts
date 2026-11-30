@@ -492,7 +492,9 @@ export interface WatchFinding {
   decision: 'match' | 'no_match' | 'unknown';
   decision_reason: string;
   estimate?: number | null;          // 0–100: score estimated by the pre-check from the whole posting (before any full evaluation)
-  fit?: number | null;               // 0–100: compatibility with the candidate's PROFILE estimated by the triage (null = not judged)
+  fit?: number | null;               // 0–100: predicted score of the full evaluation (triage from the title, then the details pass from the whole page; null = not judged)
+  fit_from?: 'titre' | 'annonce';    // what the fit was estimated from: the listing line (triage) or the whole posting page (details pass)
+  fit_note?: string;                 // details pass: the points that move the prediction (language, years, stack…)
   match_basis?: 'criteres' | 'profil' | 'les_deux' | 'aucun' | null; // why it matched: the search criteria, the profile, or both
   backlog?: boolean;                 // already online when the site was first indexed: triaged, but never evaluated automatically
   key?: string;                      // identity on its site (normalised URL, plus the row title when several rows share one link)

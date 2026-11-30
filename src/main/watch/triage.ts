@@ -190,8 +190,26 @@ export function profileBlock(profile: string): string {
   return `${t.slice(0, TRIAGE_PROFILE_MAX_CHARS)}\n\n[… profil tronqué à ${TRIAGE_PROFILE_MAX_CHARS} caractères]`;
 }
 
-export function buildTriagePrompt(criteria: WatchCriteria, sites: WatchSite[], items: TriageInput[], profile = '', known: KnownFinding[] = []): string {
+/** A posting of the watch that got a full evaluation: the triage fit next to the final score, to calibrate the next triages. */
+export interface CalibrationSample {
+  site: string;
+  title: string;
+  company: string;
+  fit: number;
+  score: number;
+}
+
+export const CALIBRATION_MAX = 40;
+
+export function calibrationBlock(samples: CalibrationSample[]): string {
+  const rows = samples.slice(0, CALIBRATION_MAX);
+  if (!rows.length) return '(aucune offre évaluée pour l’instant)';
+  return rows.map((s) => `${cell(s.site) || '—'} | ${cell(s.title)} | ${cell(s.company) || '—'} | ${s.fit} → ${s.score}`).join('\n');
+}
+
+export function buildTriagePrompt(criteria: WatchCriteria, sites: WatchSite[], items: TriageInput[], profile = '', known: KnownFinding[] = [], calibration: CalibrationSample[] = []): string {
   return fill(template(), {
+    CALIBRATION: calibrationBlock(calibration),
     KNOWN: knownBlock(known),
     TODAY: localIsoDate(),
     PROFILE: profileBlock(profile),
@@ -216,7 +234,7 @@ export function isUnavailableError(message: string): boolean {
  * (no tools, Sonnet, 1 $ cap). On an unavailable CLI (no credit, not logged in, binary missing) or any
  * failure of the call, every item of the batch gets the keyword rule and `fallback` is set.
  */
-export async function triageItems(settings: Settings, criteria: WatchCriteria, sites: WatchSite[], inputs: TriageInput[], runDir: string, log: (line: string) => void, profile = '', known: KnownFinding[] = []): Promise<TriageResult> {
+export async function triageItems(settings: Settings, criteria: WatchCriteria, sites: WatchSite[], inputs: TriageInput[], runDir: string, log: (line: string) => void, profile = '', known: KnownFinding[] = [], calibration: CalibrationSample[] = []): Promise<TriageResult> {
   const result: TriageResult = { decisions: new Map(), fallback: false, fallback_reason: '', cost_usd: 0 };
   if (!inputs.length) return result;
   const applyFallback = (batch: TriageInput[], why: string) => {
@@ -234,7 +252,7 @@ export async function triageItems(settings: Settings, criteria: WatchCriteria, s
 
   for (let start = 0; start < inputs.length; start += TRIAGE_BATCH) {
     const batch = inputs.slice(start, start + TRIAGE_BATCH);
-    const prompt = buildTriagePrompt(criteria, sites, batch, profile, known);
+    const prompt = buildTriagePrompt(criteria, sites, batch, profile, known, calibration);
     try {
       fs.mkdirSync(runDir, { recursive: true });
       fs.writeFileSync(path.join(runDir, `triage-prompt-${start / TRIAGE_BATCH + 1}.md`), prompt, 'utf8');
