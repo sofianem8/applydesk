@@ -11,6 +11,11 @@ const FIT_THRESHOLD = 60;
 /** At or above this, the row is highlighted. */
 const FIT_HIGHLIGHT = 75;
 
+/** The best prediction of the full evaluation's score: the pre-check (whole posting) when it ran, else the triage (title + snippet). */
+function predicted(f: WatchFinding): number | null {
+  return f.estimate ?? f.fit ?? null;
+}
+
 const FILTERS: Array<{ value: Filter; label: string }> = [
   { value: 'profile', label: 'Compatibles profil' },
   { value: 'public', label: 'Concours & public' },
@@ -218,7 +223,7 @@ function matchesFilter(f: WatchFinding, filter: Filter): boolean {
     case 'events':
       return f.kind === 'evenement';
     case 'profile':
-      return (f.fit ?? -1) >= FIT_THRESHOLD;
+      return (predicted(f) ?? -1) >= FIT_THRESHOLD;
     case 'matches':
       return f.decision === 'match';
     case 'new':
@@ -276,7 +281,7 @@ export function FindingsCard({ findings, sites, onCreateJob, onOpenJob, onSetSta
             // ignored postings sink, then best fit first (untriaged after judged ones), then most recent
             const ign = Number(a.status === 'ignored') - Number(b.status === 'ignored');
             if (ign) return ign;
-            const d = (b.fit ?? -1) - (a.fit ?? -1);
+            const d = (predicted(b) ?? -1) - (predicted(a) ?? -1);
             if (d) return d;
           }
           // most recent first: publication date when the site gives it, else the date the watch found the posting
@@ -381,7 +386,7 @@ export function FindingsCard({ findings, sites, onCreateJob, onOpenJob, onSetSta
           </thead>
           <tbody>
             {rows.map((f) => (
-              <tr key={f.id} className={(f.fit ?? 0) >= FIT_HIGHLIGHT && f.status !== 'ignored' ? 'finding-fit' : undefined} style={{ opacity: f.status === 'ignored' ? 0.65 : 1 }}>
+              <tr key={f.id} className={(predicted(f) ?? 0) >= FIT_HIGHLIGHT && f.status !== 'ignored' ? 'finding-fit' : undefined} style={{ opacity: f.status === 'ignored' ? 0.65 : 1 }}>
                 <td>
                   <a href={f.url} target="_blank" rel="noreferrer" style={{ fontWeight: 600 }} title={f.url}>
                     {f.title || 'Sans titre'}
@@ -459,10 +464,18 @@ export function FindingsCard({ findings, sites, onCreateJob, onOpenJob, onSetSta
                   <span className={`chip ${f.decision === 'match' ? 'ok' : f.decision === 'no_match' ? 'bad' : ''}`} title={f.decision_reason || 'Pas encore triée'} style={{ cursor: 'help' }}>
                     {f.decision === 'match' ? 'Correspond' : f.decision === 'no_match' ? 'Hors cible' : 'À trier'}
                   </span>
-                  {f.fit != null && (
+                  {predicted(f) != null && (
                     <div className="row" style={{ gap: 4, marginTop: 4, flexWrap: 'wrap' }}>
-                      <span className={`score-pill ${scoreClass(f.fit)}`} title="Compatibilité estimée avec ton profil (tri rapide, avant l’évaluation complète)" style={{ cursor: 'help' }}>
-                        <UserCheck size={11} /> {f.fit}
+                      <span
+                        className={`score-pill ${scoreClass(predicted(f)!)}`}
+                        title={
+                          f.estimate != null
+                            ? `Score prévu de l’évaluation complète, estimé sur l’annonce entière par le pré-contrôle${f.fit != null ? ` (le tri, sur le titre seul, disait ${f.fit})` : ''}`
+                            : 'Score prévu de l’évaluation complète, estimé au tri sur le titre et un court extrait seulement (étalonné sur les offres déjà évaluées) : le pré-contrôle l’affinera sur l’annonce entière'
+                        }
+                        style={{ cursor: 'help' }}
+                      >
+                        <UserCheck size={11} /> {f.estimate != null ? f.estimate : `~${f.fit}`}
                       </span>
                       {f.decision === 'match' && f.match_basis === 'profil' && (
                         <span className="chip accent" title="Repérée grâce à ton profil : elle ne contient pas tes mots-clés de recherche" style={{ cursor: 'help' }}>

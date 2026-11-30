@@ -292,13 +292,7 @@ async function triageNew(toTriage: Array<{ finding: WatchFinding; site: WatchSit
     /* no profile: the triage falls back on the search criteria */
   }
   if (!profile.trim()) addLog('Aucun profil disponible : le tri ne juge que la recherche (renseigne le profil pour repérer les offres compatibles hors mots-clés).');
-  // postings already fully evaluated: their triage fit next to the final score, so the triage predicts the evaluation's scale
-  const calibration: CalibrationSample[] = w.findings
-    .filter((f) => f.fit != null && f.score != null && f.score >= 10 && f.kind !== 'evenement' && !f.duplicate_of)
-    .sort((a, b) => b.first_seen_at.localeCompare(a.first_seen_at))
-    .slice(0, CALIBRATION_MAX)
-    .map((f) => ({ site: siteNames.get(f.site_id) ?? '', title: f.title, company: f.company, fit: f.fit!, score: f.score! }));
-  const res = await triageItems(getSettings(), w.criteria, w.sites, inputs, runDir, addLog, profile, known, calibration);
+  const res = await triageItems(getSettings(), w.criteria, w.sites, inputs, runDir, addLog, profile, known, calibrationSamples());
   let matches = 0;
   let profileOnly = 0;
   let deferred = 0;
@@ -407,6 +401,20 @@ function isOpen(f: WatchFinding): boolean {
 /** Read first: events and public-sector findings (dates matter most). */
 function priority(f: WatchFinding): boolean {
   return f.kind === 'evenement' || f.kind === 'concours' || getWatch().sites.some((s) => s.id === f.site_id && s.public_sector);
+}
+
+/**
+ * Postings already fully evaluated: the fit announced by the triage next to the final score. Given to the triage so that
+ * the fit it announces predicts the evaluation's scale (a score under 10 is a failed evaluation).
+ */
+function calibrationSamples(): CalibrationSample[] {
+  const w = getWatch();
+  const siteNames = new Map(w.sites.map((s) => [s.id, s.name]));
+  return w.findings
+    .filter((f) => f.fit != null && f.score != null && f.score >= 10 && f.kind !== 'evenement' && !f.duplicate_of)
+    .sort((a, b) => b.first_seen_at.localeCompare(a.first_seen_at))
+    .slice(0, CALIBRATION_MAX)
+    .map((f) => ({ site: siteNames.get(f.site_id) ?? '', title: f.title, company: f.company, fit: f.fit!, score: f.score! }));
 }
 
 function visibleMatch(f: WatchFinding): boolean {

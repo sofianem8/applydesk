@@ -33,8 +33,6 @@ export interface FindingDetails {
   reference: string;
   summary: string;
   conditions: string;
-  fit: number | null;      // predicted score of the full evaluation, from the whole page; null when not estimated
-  fit_note: string;
 }
 
 export const DETAILS_BATCH = 8;

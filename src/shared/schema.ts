@@ -436,7 +436,7 @@ export const WATCH_DETAILS_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['id', 'is_posting', 'kind', 'deadline', 'event_date', 'event_format', 'grade', 'contract', 'organisation', 'reference', 'summary', 'conditions', 'fit', 'fit_note'],
+        required: ['id', 'is_posting', 'kind', 'deadline', 'event_date', 'event_format', 'grade', 'contract', 'organisation', 'reference', 'summary', 'conditions'],
         properties: {
           id: str,
           is_posting: { type: 'boolean' }, // false: the page is no posting, competition or event (institutional page, news, listing, removed posting)
@@ -450,8 +450,6 @@ export const WATCH_DETAILS_SCHEMA = {
           reference: str,
           summary: str,
           conditions: str,
-          fit: { type: 'integer', minimum: -1, maximum: 100 }, // predicted score of the full evaluation from the whole page; -1 for an event or a non-posting
-          fit_note: str,      // the main points that lower (or raise) that prediction
         },
       },
     },
