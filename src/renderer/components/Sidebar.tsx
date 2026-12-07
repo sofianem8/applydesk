@@ -33,8 +33,8 @@ function scoreHue(n: number): number {
 
 const COLLAPSED_KEY = 'applydesk.sidebar.collapsed';
 
-/** Sections that can be emptied in one click (their postings go to « Abandonné »): the ones still waiting for a decision. */
-const CLEARABLE: ReadonlySet<string> = new Set<JobStatus>(['nouveau', 'evalue']);
+/** Sections that can be emptied in one click (their postings go to « Abandonné »): the ones still waiting for a decision, and the ready dossiers not sent yet. */
+const CLEARABLE: ReadonlySet<string> = new Set<JobStatus>(['nouveau', 'evalue', 'genere']);
 
 /** Sidebar sections: one per status, plus « CV express » (dossiers made from an event memo, whatever their status). */
 type GroupKey = JobStatus | 'express';
@@ -237,7 +237,11 @@ export function Sidebar({
               <button
                 type="button"
                 className="jg-clear"
-                onClick={() => onAbandonAll(clearable, label)}
+                onClick={() => {
+                  // « Dossier prêt »: CV and letter already exist, and closing a posting can send its folder to the Trash (setting)
+                  if (g.status === 'genere' && !window.confirm(`Abandonner ${clearable.length === 1 ? 'ce dossier prêt' : `ces ${clearable.length} dossiers prêts`} ? Si le réglage « Mettre le dossier de candidature à la corbeille » est activé, ${clearable.length === 1 ? 'son dossier ira' : 'leurs dossiers iront'} à la Corbeille (récupérable${clearable.length === 1 ? '' : 's'}) ; « Annuler » ne remet que le statut.`)) return;
+                  onAbandonAll(clearable, label);
+                }}
                 title={`Passer ${clearable.length === 1 ? 'cette annonce' : `ces ${clearable.length} annonces`} en « Abandonné » (annulable juste après)`}
                 aria-label={`Tout abandonner dans « ${label} »`}
               >
